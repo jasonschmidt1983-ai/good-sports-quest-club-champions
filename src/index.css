@@ -19,3 +19,34 @@
     animation: none;
   }
 }
+
+/* Map fits the window: as wide as the column allows, never taller than the screen */
+.game-map {
+  width: min(100%, calc((100vh - 230px) * 33 / 24));
+  min-width: min(100%, 340px);
+  height: auto;
+  margin: 0 auto;
+}
+
+/* Map key under the map */
+.map-key {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 18px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  color: #cbd5e1;
+}
+.map-key li { display: flex; align-items: center; gap: 8px; }
+.map-key__swatch {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; border-radius: 4px;
+  font: 800 12px/1 ui-monospace, monospace; color: #1f2937;
+  border: 2px solid #1f2937;
+}
+.map-key__swatch--quest { background: #f6c445; }
+.map-key__swatch--done { background: #4ade80; }
+.map-key__swatch--you { background: #d44f45; border-radius: 50% 50% 4px 4px; }

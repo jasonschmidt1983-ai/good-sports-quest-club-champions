@@ -3,8 +3,11 @@ import { NPC, PlayerPosition } from '../types/game';
 import { NPCS } from '../data/goodSportsQuestions';
 import { sounds } from '../utils/audio';
 import { drawClubMap } from './clubhouse-pixel-art';
-import { GRANDSTAND, MAP_COLS, MAP_ROWS, SENIOR_FENCE, TILE_SIZE } from './club-map-geometry';
-import { MessageSquare, Compass, Volume2, VolumeX, HelpCircle, Award } from 'lucide-react';
+import { GRANDSTAND, MAP_COLS, MAP_HEIGHT, MAP_ROWS, MAP_WIDTH, SENIOR_FENCE, TILE_SIZE } from './club-map-geometry';
+import { MessageSquare, Compass, Volume2, VolumeX, HelpCircle, Award, ChevronUp, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
+
+// Draw at the screen's pixel density (capped at 2x) so signs and name plates stay sharp.
+const RENDER_SCALE = typeof window === 'undefined' ? 1 : Math.min(2, Math.max(1, Math.round(window.devicePixelRatio || 1)));
 
 interface ClubMapCanvasProps {
   onInteractNPC: (npc: NPC) => void;
@@ -140,7 +143,7 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
     }
     if (x <= 17 && y > 15) {
       if (x >= 11 && x <= 16 && y >= 17 && y <= 21) return 'Locker & Change Rooms';
-      return 'Junior Academy Playing Field';
+      return 'Junior Academy & Netball Court';
     }
     return 'Wellbeing Garden & Recovery Nook';
   };
@@ -264,8 +267,9 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
+    // Map coordinates are in logical pixels, whatever resolution the canvas draws at.
+    const scaleX = MAP_WIDTH / rect.width;
+    const scaleY = MAP_HEIGHT / rect.height;
 
     const clickX = (e.clientX - rect.left) * scaleX;
     const clickY = (e.clientY - rect.top) * scaleY;
@@ -306,8 +310,11 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
 
+    // Reduced motion: freeze idle animation (breathing, tree sway, bouncing markers).
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     const render = (timestamp: number) => {
-      drawClubMap(ctx, player, nearbyNPC, npcCompletionMap, timestamp / 1000);
+      ctx.setTransform(RENDER_SCALE, 0, 0, RENDER_SCALE, 0, 0);
+      drawClubMap(ctx, player, nearbyNPC, npcCompletionMap, reduceMotion ? 0 : timestamp / 1000);
       animationFrameRef.current = requestAnimationFrame(render);
     };
 
@@ -364,11 +371,13 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
       <div className="relative border-x border-b border-slate-700 rounded-b-xl overflow-hidden bg-slate-950 shadow-2xl">
         <canvas
           ref={canvasRef}
-          width={MAP_COLS * TILE_SIZE}
-          height={MAP_ROWS * TILE_SIZE}
+          width={MAP_COLS * TILE_SIZE * RENDER_SCALE}
+          height={MAP_ROWS * TILE_SIZE * RENDER_SCALE}
           onClick={handleCanvasClick}
-          className="cursor-pointer max-w-full h-auto block"
-          style={{ imageRendering: 'pixelated' }}
+          role="img"
+          aria-label={`Club grounds map. You are in the ${currentZoneName}.${nearbyNPC ? ` ${nearbyNPC.name}, ${nearbyNPC.role}, is next to you.` : ''} Use the arrow keys or the direction buttons to walk.`}
+          className="game-map cursor-pointer block"
+          style={{ imageRendering: 'pixelated', aspectRatio: `${MAP_COLS} / ${MAP_ROWS}` }}
         />
 
         {/* Floating Proximity Action Button when near NPC */}
@@ -395,38 +404,31 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
           </div>
         )}
 
-        {/* Legend / Key overlay in corner */}
-        <div className="hidden md:flex absolute top-3 right-3 flex-col gap-1.5 bg-slate-900/85 backdrop-blur-md border border-slate-700/80 rounded-lg p-2.5 text-[11px] text-slate-300 pointer-events-none">
-          <div className="font-semibold text-slate-200 border-b border-slate-700 pb-1">Club Map Guide</div>
-          <div className="flex items-center gap-2">
-            <span className="inline-flex w-3 h-3 items-center justify-center border border-slate-900 bg-amber-50 text-[8px] font-bold text-rose-600">…</span>
-            <span>Speech bubble: Talk · !: Nearby</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block"></span>
-            <span>Green ✓: Station Complete</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-sm bg-emerald-600 inline-block"></span>
-            <span>You: Club Champion (Arrow Keys / Click)</span>
-          </div>
-        </div>
       </div>
+
+      {/* Map key sits under the map so it never covers the grounds */}
+      <ul className="map-key" aria-label="Map key">
+        <li><span className="map-key__swatch map-key__swatch--quest" aria-hidden="true">!</span>Gold marker: someone to talk to</li>
+        <li><span className="map-key__swatch map-key__swatch--done" aria-hidden="true">✓</span>Green tick: station complete</li>
+        <li><span className="map-key__swatch map-key__swatch--you" aria-hidden="true"></span>You: the Club Champion in the red cap</li>
+      </ul>
 
       {/* On-Screen Mobile / Touch Direction Controls */}
       <div className="mt-4 flex flex-col items-center gap-2 sm:hidden">
         <button
+          aria-label="Walk up"
           onClick={() => tryMove(0, -1, 'up')}
           className="w-12 h-12 bg-slate-800 active:bg-slate-700 border border-slate-600 text-white rounded-lg flex items-center justify-center font-bold text-lg shadow-md"
         >
-          ▲
+            <ChevronUp className="w-6 h-6" aria-hidden="true" />
         </button>
         <div className="flex items-center gap-3">
           <button
-            onClick={() => tryMove(-1, 0, 'left')}
+            aria-label="Walk left"
+          onClick={() => tryMove(-1, 0, 'left')}
             className="w-12 h-12 bg-slate-800 active:bg-slate-700 border border-slate-600 text-white rounded-lg flex items-center justify-center font-bold text-lg shadow-md"
           >
-            ◀
+            <ChevronLeft className="w-6 h-6" aria-hidden="true" />
           </button>
           <button
             onClick={() => {
@@ -435,26 +437,29 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
                 onInteractNPC(nearbyNPC);
               }
             }}
+            aria-label={nearbyNPC ? `Talk to ${nearbyNPC.name}` : 'Talk (walk next to someone first)'}
             className={`w-12 h-12 border rounded-lg flex items-center justify-center font-bold text-xs shadow-md ${
               nearbyNPC
                 ? 'bg-amber-400 border-amber-300 text-slate-950 dialogue-prompt-float'
                 : 'bg-slate-800 border-slate-600 text-slate-400'
             }`}
           >
-            ACT
+            Talk
           </button>
           <button
-            onClick={() => tryMove(1, 0, 'right')}
+            aria-label="Walk right"
+          onClick={() => tryMove(1, 0, 'right')}
             className="w-12 h-12 bg-slate-800 active:bg-slate-700 border border-slate-600 text-white rounded-lg flex items-center justify-center font-bold text-lg shadow-md"
           >
-            ▶
+            <ChevronRight className="w-6 h-6" aria-hidden="true" />
           </button>
         </div>
         <button
+          aria-label="Walk down"
           onClick={() => tryMove(0, 1, 'down')}
           className="w-12 h-12 bg-slate-800 active:bg-slate-700 border border-slate-600 text-white rounded-lg flex items-center justify-center font-bold text-lg shadow-md"
         >
-          ▼
+            <ChevronDown className="w-6 h-6" aria-hidden="true" />
         </button>
       </div>
 

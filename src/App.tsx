@@ -32,6 +32,7 @@ import {
   HelpCircle,
   Volume2,
   VolumeX,
+  MapPin,
 } from 'lucide-react';
 
 export default function App() {
@@ -410,7 +411,7 @@ export default function App() {
                 <span className="text-slate-400 text-[10px] block leading-none">Gold Status</span>
                 <span className="text-slate-200 font-mono text-[11px] font-bold">
                   {clubProfile.goldSignedAt
-                    ? 'Signed 🏆'
+                    ? 'Signed'
                     : totalRemaining === 0
                     ? 'Ready to Sign!'
                     : `${totalEndorsedCount}/${streamQuestions.length} Total`}
@@ -538,7 +539,7 @@ export default function App() {
                           )}
                         </div>
                         <p className="text-[10px] text-slate-400 truncate">{npc.role}</p>
-                        <p className="text-[9px] text-emerald-400 truncate mt-0.5">📍 {npc.locationName}</p>
+                        <p className="text-[9px] text-emerald-400 truncate mt-0.5 flex items-center gap-1"><MapPin className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />{npc.locationName}</p>
                       </div>
                     </button>
                   );
@@ -772,7 +773,7 @@ export default function App() {
                           : 'bg-slate-800 text-slate-400'
                       }`}
                     >
-                      {clubProfile.goldSignedAt ? 'Active & Signed 🏆' : totalRemaining === 0 ? 'Eligible to Sign' : 'In Progress'}
+                      {clubProfile.goldSignedAt ? 'Active & Signed' : totalRemaining === 0 ? 'Eligible to Sign' : 'In Progress'}
                     </span>
                   </div>
 

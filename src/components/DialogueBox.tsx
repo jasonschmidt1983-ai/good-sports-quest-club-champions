@@ -12,7 +12,9 @@ import {
   ChevronRight,
   Sparkles,
   X,
-  ExternalLink
+  ExternalLink,
+  MapPin,
+  Trophy,
 } from 'lucide-react';
 
 interface DialogueBoxProps {
@@ -106,7 +108,7 @@ export const DialogueBox: React.FC<DialogueBoxProps> = ({
       <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
         <div className="w-full max-w-lg bg-slate-900 border-2 border-emerald-500 rounded-2xl p-6 text-center text-white shadow-2xl">
           <div className="w-16 h-16 mx-auto mb-3 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-3xl">
-            🏆
+            <Trophy className="w-8 h-8" aria-hidden="true" />
           </div>
           <h3 className="text-xl font-bold mb-2">{npc.name} is all set!</h3>
           <p className="text-sm text-slate-300 mb-6">
@@ -152,7 +154,7 @@ export const DialogueBox: React.FC<DialogueBoxProps> = ({
                 <span className="text-xs text-slate-400">· {npc.role}</span>
               </div>
               <p className="text-xs text-emerald-400 flex items-center gap-1">
-                📍 {npc.locationName} · {npc.group}
+                <MapPin className="inline w-3 h-3 mr-1 -mt-0.5" aria-hidden="true" />{npc.locationName} · {npc.group}
               </p>
             </div>
           </div>

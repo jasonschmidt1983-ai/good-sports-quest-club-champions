@@ -326,7 +326,7 @@ export const TrainingModuleModal: React.FC<TrainingModuleModalProps> = ({
 
                     {juniorCompleted && (
                       <div className="bg-emerald-950/40 border border-emerald-500/60 rounded-xl p-3 text-center text-xs text-emerald-300">
-                        🎉 All 3 junior safety violations resolved! Junior sports are protected and alcohol-free!
+                        All 3 junior safety violations resolved! Junior sports are protected and alcohol-free!
                       </div>
                     )}
                   </div>
@@ -461,7 +461,7 @@ export const TrainingModuleModal: React.FC<TrainingModuleModalProps> = ({
 
                     {sequenceResult === 'success' && (
                       <div className="bg-emerald-950 border border-emerald-500 p-3 rounded-xl text-center text-xs text-emerald-300">
-                        🎉 Perfect incident response sequence! Badge unlocked!
+                        Perfect incident response sequence! Badge unlocked!
                       </div>
                     )}
                     {sequenceResult === 'fail' && (
@@ -527,7 +527,7 @@ export const TrainingModuleModal: React.FC<TrainingModuleModalProps> = ({
 
                     {smokeCompleted && (
                       <div className="bg-emerald-950 border border-emerald-500 p-3 rounded-xl text-center text-xs text-emerald-300">
-                        🎉 Clean Air Crest earned! Facility is 100% compliant with smoke-free buffer laws!
+                        Clean Air Crest earned! Facility is 100% compliant with smoke-free buffer laws!
                       </div>
                     )}
                   </div>
@@ -616,7 +616,7 @@ export const TrainingModuleModal: React.FC<TrainingModuleModalProps> = ({
 
                     {transportCompleted && (
                       <div className="bg-emerald-950 border border-emerald-500 p-3 rounded-xl text-center text-xs text-emerald-300">
-                        🎉 Leadership Compass badge unlocked! Safe celebrations ensure everyone returns home safely!
+                        Leadership Compass badge unlocked! Safe celebrations ensure everyone returns home safely!
                       </div>
                     )}
                   </div>
