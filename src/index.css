@@ -22,7 +22,7 @@
 
 /* Map fits the window: as wide as the column allows, never taller than the screen */
 .game-map {
-  width: min(100%, calc((100vh - 230px) * 33 / 24));
+  width: min(100%, calc((100vh - 290px) * 33 / 24));
   min-width: min(100%, 340px);
   height: auto;
   margin: 0 auto;
@@ -50,3 +50,31 @@
 .map-key__swatch--quest { background: #f6c445; }
 .map-key__swatch--done { background: #4ade80; }
 .map-key__swatch--you { background: #d44f45; border-radius: 50% 50% 4px 4px; }
+
+/* 3D view */
+.scene3d {
+  position: relative;
+  width: min(100vw - 32px, calc((100vh - 290px) * 33 / 24), 1100px);
+  aspect-ratio: 33 / 24;
+  min-height: 300px;
+  background: #9cc8e3;
+}
+.scene3d--loading { display: grid; place-items: center; color: #10202c; font-weight: 700; }
+.scene3d-tags { position: absolute; inset: 0; pointer-events: none; }
+.scene3d-tag {
+  position: absolute; transform: translate(-50%, 0);
+  background: #111b22; color: #fff; border: 2px solid #c99a3e; border-radius: 6px;
+  padding: 1px 8px; font: 700 13px/1.4 system-ui, sans-serif; white-space: nowrap;
+}
+.scene3d-tag--done { border-color: #4ade80; }
+@media (max-width: 640px) { .scene3d { width: calc(100vw - 24px); aspect-ratio: 4 / 5; } }
+
+.view-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; background: #0f172a; border-inline: 1px solid #334155; }
+.view-bar__switch, .view-bar__cam { display: flex; flex-wrap: wrap; gap: 6px; }
+.view-bar button {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px;
+  border-radius: 8px; border: 1px solid #475569; background: #1e293b; color: #e2e8f0; font-size: 13px; font-weight: 600;
+}
+.view-bar button[aria-pressed="true"] { background: #10b981; border-color: #10b981; color: #052e1c; }
+.view-bar button:focus-visible { outline: 3px solid #f6c445; outline-offset: 2px; }
+@media (max-width: 640px) { .view-bar__text { display: none; } .view-bar button { padding: 0 10px; } }

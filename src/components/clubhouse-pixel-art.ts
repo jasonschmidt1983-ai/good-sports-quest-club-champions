@@ -694,7 +694,7 @@ function drawWellbeingNook(ctx: CanvasRenderingContext2D) {
 
 // Each character gets something that says what they do at the club, so people are easy to
 // tell apart at a glance: a coach's cap and whistle, the bar manager's apron, hi-vis for grounds.
-type Look = {
+export type Look = {
   headwear?: 'cap' | 'bucket' | 'headset';
   headwearColor?: string;
   outfit?: 'apron' | 'blazer' | 'coat' | 'hivis' | 'firstaid';
@@ -704,7 +704,7 @@ type Look = {
   hairStyle?: number;
 };
 
-const LOOKS: Record<string, Look> = {
+export const LOOKS: Record<string, Look> = {
   npc_bar_brodie: { outfit: 'apron', hairStyle: 1 },
   npc_alex_rsa: { prop: 'lanyard', hairStyle: 2 },
   npc_president_pat: { outfit: 'blazer', hair: '#b9b4aa', hairStyle: 0 },

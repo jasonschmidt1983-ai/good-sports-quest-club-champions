@@ -3,7 +3,7 @@ import { ClubStream, QuestionnaireItem, NPC, TrainingModule, ClubProfile } from 
 export const NPCS: NPC[] = [
   {
     id: 'npc_bar_brodie',
-    name: 'Brodie',
+    name: 'Tom',
     role: 'Bar & Hospitality Manager',
     locationName: 'Clubhouse Bar Counter',
     zone: 'clubhouse',
@@ -18,7 +18,7 @@ export const NPCS: NPC[] = [
   },
   {
     id: 'npc_alex_rsa',
-    name: 'Alex',
+    name: 'Bec',
     role: 'RSA Staff Coordinator',
     locationName: 'Free Water & Service Station',
     zone: 'clubhouse',
@@ -33,7 +33,7 @@ export const NPCS: NPC[] = [
   },
   {
     id: 'npc_president_pat',
-    name: 'President Pat',
+    name: 'President Jason',
     role: 'Club President',
     locationName: 'Committee Boardroom',
     zone: 'boardroom',
@@ -48,7 +48,7 @@ export const NPCS: NPC[] = [
   },
   {
     id: 'npc_morgan_sec',
-    name: 'Morgan',
+    name: 'Christine',
     role: 'Club Secretary & Media Officer',
     locationName: 'Operations & Records Desk',
     zone: 'boardroom',
@@ -63,7 +63,7 @@ export const NPCS: NPC[] = [
   },
   {
     id: 'npc_coach_marcus',
-    name: 'Coach Marcus',
+    name: 'Coach Reuben',
     role: 'Senior Head Coach',
     locationName: 'Senior Pitch Sidelines',
     zone: 'oval',
@@ -78,7 +78,7 @@ export const NPCS: NPC[] = [
   },
   {
     id: 'npc_taylor_events',
-    name: 'Taylor',
+    name: 'Bella',
     role: 'Social & Events Coordinator',
     locationName: 'Clubhouse Lounge & Terrace',
     zone: 'clubhouse',
@@ -93,7 +93,7 @@ export const NPCS: NPC[] = [
   },
   {
     id: 'npc_coach_sam',
-    name: 'Coach Sam',
+    name: 'Coach Sarah',
     role: 'Junior Development Officer',
     locationName: 'Junior Sports Field',
     zone: 'juniors',
@@ -108,7 +108,7 @@ export const NPCS: NPC[] = [
   },
   {
     id: 'npc_riley_welfare',
-    name: 'Riley',
+    name: 'Niall',
     role: 'Junior Welfare & Facilities Officer',
     locationName: 'Change Rooms Entry',
     zone: 'juniors',
@@ -123,7 +123,7 @@ export const NPCS: NPC[] = [
   },
   {
     id: 'npc_jess_compliance',
-    name: 'Jess',
+    name: 'Allison',
     role: 'Licensing & Compliance Officer',
     locationName: 'Club Main Entrance & Foyer',
     zone: 'clubhouse',
@@ -138,7 +138,7 @@ export const NPCS: NPC[] = [
   },
   {
     id: 'npc_dr_jordan',
-    name: 'Dr. Jordan',
+    name: 'Andrew',
     role: 'Mental Health Advocate',
     locationName: 'Wellbeing Garden & Recovery Nook',
     zone: 'wellbeing',
@@ -153,7 +153,7 @@ export const NPCS: NPC[] = [
   },
   {
     id: 'npc_casey_health',
-    name: 'Casey',
+    name: 'Kasey',
     role: 'Health & Illicit Drugs Officer',
     locationName: 'First Aid & Health Kiosk',
     zone: 'wellbeing',
@@ -168,7 +168,7 @@ export const NPCS: NPC[] = [
   },
   {
     id: 'npc_sam_grounds',
-    name: 'Sam',
+    name: 'Daniel',
     role: 'Groundskeeper & Smoke-Free Ranger',
     locationName: 'Spectator Pavilion & Boundary',
     zone: 'spectator',
