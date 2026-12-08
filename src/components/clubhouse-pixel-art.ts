@@ -89,15 +89,33 @@ const stroke = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, 
   ctx.strokeRect(Math.round(x) + line / 2, Math.round(y) + line / 2, Math.round(w) - line, Math.round(h) - line);
 };
 
-function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color = '#fff4d6', size = 10) {
-  ctx.font = `bold ${size}px monospace`;
+const SIGN_FONT = "700 11px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+
+// Signs are dark plaques with a gold edge and light text (about 13:1 contrast), so they read
+// on grass, timber and carpet alike. `plate = false` keeps tiny decorative text (picture frames).
+function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color = '#fff4d6', size = 10, plate = true) {
+  if (!plate) {
+    ctx.font = `bold ${size}px monospace`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = color;
+    ctx.fillText(text, Math.round(x), Math.round(y));
+    ctx.textAlign = 'start';
+    return;
+  }
+  const sign = text.replace(/\s+\/\s+/g, ' / ').replace(/\s{2,}/g, ' ');
+  ctx.font = SIGN_FONT;
+  const w = Math.ceil(ctx.measureText(sign).width) + 14;
+  const h = 17;
+  const left = Math.round(x - w / 2);
+  const top = Math.round(y - 12);
+  rect(ctx, left + 2, top + 2, w, h, 'rgba(15, 23, 42, 0.35)');
+  rect(ctx, left, top, w, h, '#c99a3e');
+  rect(ctx, left + 1, top + 1, w - 2, h - 2, '#1c2a33');
   ctx.textAlign = 'center';
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = '#26333a';
-  ctx.strokeText(text, Math.round(x), Math.round(y));
-  ctx.fillStyle = color;
-  ctx.fillText(text, Math.round(x), Math.round(y));
+  ctx.fillStyle = '#fff4d6';
+  ctx.fillText(sign, Math.round(x), top + 12.5);
   ctx.textAlign = 'start';
+  void color; void size;
 }
 
 function drawGrass(ctx: CanvasRenderingContext2D) {
@@ -108,8 +126,21 @@ function drawGrass(ctx: CanvasRenderingContext2D) {
       const y = row * TILE;
       const seed = tileHash(col, row);
       const variation = seed % 13;
-      const base = variation < 2 ? C.grassLight : variation > 10 ? C.grassDark : C.grass;
-      rect(ctx, x, y, TILE, TILE, base);
+      // Even base colour: per-tile light/dark squares made a visible checkerboard. Soft mottling
+      // patches that ignore the tile grid give variety without the grid showing through.
+      if (variation < 3) {
+        const mx = x + (seed % 20) - 6;
+        const my = y + ((seed >>> 5) % 20) - 6;
+        rect(ctx, mx + 4, my, 18, 4, '#3f864f');
+        rect(ctx, mx, my + 4, 26, 10, '#3f864f');
+        rect(ctx, mx + 4, my + 14, 18, 4, '#3f864f');
+      } else if (variation > 10) {
+        const mx = x + (seed % 18) - 4;
+        const my = y + ((seed >>> 5) % 18) - 4;
+        rect(ctx, mx + 3, my, 14, 3, '#33774a');
+        rect(ctx, mx, my + 3, 20, 8, '#33774a');
+        rect(ctx, mx + 3, my + 11, 14, 3, '#33774a');
+      }
       // Stable per-tile blades and clover keep the turf varied without visual noise.
       for (let i = 0; i < 3; i++) {
         const detail = tileHash(col, row, i + 31);
@@ -152,64 +183,101 @@ function drawDirtPath(ctx: CanvasRenderingContext2D) {
   });
 }
 
-function drawPitch(ctx: CanvasRenderingContext2D) {
-  // The lighter senior turf is a grid-aligned 12×12-tile pad; the chalk field is inset one tile.
-  rect(ctx, SENIOR_TURF.x, SENIOR_TURF.y, SENIOR_TURF.w, SENIOR_TURF.h, '#397e47');
-  for (let row = 0; row < SENIOR_TURF.h / TILE; row += 2) {
-    const stripe = row % 4 === 0 ? '#43894c' : '#3e8448';
-    rect(ctx, SENIOR_TURF.x, SENIOR_TURF.y + row * TILE, SENIOR_TURF.w, TILE, stripe);
-  }
-  // The junior training turf is likewise centered under its inset, 6×3-tile markings.
-  rect(ctx, JUNIOR_TURF.x, JUNIOR_TURF.y, JUNIOR_TURF.w, JUNIOR_TURF.h, '#397e47');
-  for (let row = 0; row < JUNIOR_TURF.h / TILE; row += 2) {
-    rect(ctx, JUNIOR_TURF.x, JUNIOR_TURF.y + row * TILE, JUNIOR_TURF.w, TILE, row % 4 === 0 ? '#43894c' : '#3e8448');
-  }
+function drawGoalPosts(ctx: CanvasRenderingContext2D, x: number, cy: number, facing: 1 | -1) {
+  // Four Aussie rules posts seen from above at a 3/4 angle: two tall goal posts in the
+  // middle, a shorter behind post either side. Each post casts a short shadow away from the light.
+  const posts = [
+    { dy: -21, h: 14 }, { dy: -8, h: 22 }, { dy: 8, h: 22 }, { dy: 21, h: 14 },
+  ];
+  posts.forEach(({ dy, h }) => {
+    const px = Math.round(x - 2);
+    const py = Math.round(cy + dy);
+    ctx.save();
+    ctx.fillStyle = SHADOW_COLOR;
+    ctx.fillRect(px + 3 * facing + (facing < 0 ? -h / 2 : 0), py + 1, h / 2, 3);
+    ctx.restore();
+    rect(ctx, px - 1, py - h - 1, 6, h + 2, C.ink);
+    rect(ctx, px, py - h, 4, h, '#fbf7ea');
+    rect(ctx, px + 3, py - h, 1, h, '#c9c2ad');
+    // Padded base, like a real goal post protector.
+    rect(ctx, px - 1, py - 5, 6, 5, h > 16 ? '#d94a3d' : '#2f6fb5');
+  });
+}
 
-  // Seeded, worn goalmouth patches stay beneath the clean chalk geometry.
-  [SENIOR_PITCH.x + TILE, SENIOR_PITCH.right - 3 * TILE].forEach((wearX, side) => {
-    rect(ctx, wearX, SENIOR_PITCH.centerY - 2 * TILE, 2 * TILE, 4 * TILE, '#3a7844');
-    for (let i = 0; i < 18; i++) {
+function drawPitch(ctx: CanvasRenderingContext2D) {
+  // Senior oval: an Aussie rules ground inside the 12×12-tile turf pad.
+  rect(ctx, SENIOR_TURF.x, SENIOR_TURF.y, SENIOR_TURF.w, SENIOR_TURF.h, '#3b7f48');
+  const cx = SENIOR_PITCH.centerX;
+  const cy = SENIOR_PITCH.centerY;
+  const rx = SENIOR_PITCH.w / 2 - 2;
+  const ry = SENIOR_PITCH.h / 2 - 16;
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+  ctx.clip();
+  // Mowing stripes run end to end, the way a curator cuts an oval.
+  rect(ctx, cx - rx, cy - ry, rx * 2, ry * 2, '#4a9454');
+  for (let i = 0; i * 18 < ry * 2; i += 2) rect(ctx, cx - rx, cy - ry + i * 18, rx * 2, 18, '#529c5b');
+  // Worn patches in the centre square and both goal squares.
+  [cx, SENIOR_PITCH.x + 12, SENIOR_PITCH.right - 12].forEach((wearX, side) => {
+    for (let i = 0; i < 16; i++) {
       const seed = tileHash(i + side * 23, 8, 701);
-      const px = wearX + 4 + (seed % (2 * TILE - 8));
-      const py = SENIOR_PITCH.centerY - 2 * TILE + 5 + ((seed >>> 8) % (4 * TILE - 10));
-      rect(ctx, px, py, 2 + (seed % 3), 2, seed % 4 === 0 ? '#936b43' : '#326d3e');
+      const px = wearX - 16 + (seed % 32);
+      const py = cy - 18 + ((seed >>> 8) % 36);
+      rect(ctx, px, py, 2 + (seed % 3), 2, seed % 4 === 0 ? '#a17a4e' : '#3f8649');
     }
   });
+  ctx.strokeStyle = C.chalk;
+  ctx.lineWidth = 2;
+  // 50-metre arcs at each end.
+  ctx.beginPath(); ctx.arc(SENIOR_PITCH.x, cy, rx * 0.62, -Math.PI / 2, Math.PI / 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(SENIOR_PITCH.right, cy, rx * 0.62, Math.PI / 2, Math.PI * 1.5); ctx.stroke();
+  ctx.restore();
 
   ctx.strokeStyle = C.chalk;
+  // Boundary line.
   ctx.lineWidth = 3;
-  ctx.strokeRect(SENIOR_PITCH.x, SENIOR_PITCH.y, SENIOR_PITCH.w, SENIOR_PITCH.h);
-  ctx.beginPath();
-  ctx.moveTo(SENIOR_PITCH.centerX, SENIOR_PITCH.y);
-  ctx.lineTo(SENIOR_PITCH.centerX, SENIOR_PITCH.y + SENIOR_PITCH.h);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(SENIOR_PITCH.centerX, SENIOR_PITCH.centerY, TILE, 0, Math.PI * 2);
-  ctx.stroke();
-  // Matching penalty boxes on each end; the goalmouth and posts remain inside the turf buffer.
+  ctx.beginPath(); ctx.ellipse(cx, cy, rx - 1, ry - 1, 0, 0, Math.PI * 2); ctx.stroke();
+  // Centre square, centre circles and the line through the middle.
   ctx.lineWidth = 2;
-  ctx.strokeRect(SENIOR_PITCH.x, SENIOR_PITCH.centerY - 2 * TILE, 2 * TILE, 4 * TILE);
-  ctx.strokeRect(SENIOR_PITCH.right - 2 * TILE, SENIOR_PITCH.centerY - 2 * TILE, 2 * TILE, 4 * TILE);
-  ctx.strokeRect(SENIOR_PITCH.right - 3 * TILE, SENIOR_PITCH.centerY - TILE, 3 * TILE, 2 * TILE);
-  const postX = SENIOR_PITCH.right - TILE + 11;
-  rect(ctx, postX, SENIOR_PITCH.centerY - 2 * TILE, 4, 4 * TILE, C.chalk);
-  rect(ctx, postX + 11, SENIOR_PITCH.centerY - 2 * TILE, 4, 4 * TILE, C.chalk);
-  rect(ctx, postX + 4, SENIOR_PITCH.centerY - 2, 7, 4, '#e1a552');
+  const sq = 92;
+  ctx.strokeRect(Math.round(cx - sq / 2) + 1, Math.round(cy - sq / 2) + 1, sq, sq);
+  ctx.beginPath(); ctx.arc(cx, cy, 17, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, 5, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx - 17, cy); ctx.lineTo(cx + 17, cy); ctx.stroke();
+  // Goal squares.
+  ctx.strokeRect(SENIOR_PITCH.x + 2, cy - 8, 14, 16);
+  ctx.strokeRect(SENIOR_PITCH.right - 16, cy - 8, 14, 16);
+  drawGoalPosts(ctx, SENIOR_PITCH.x + 4, cy, -1);
+  drawGoalPosts(ctx, SENIOR_PITCH.right - 4, cy, 1);
 
-  ctx.strokeStyle = '#e9eed1';
+  // Junior area: a netball court on an all-weather surface inside the fenced turf.
+  rect(ctx, JUNIOR_TURF.x, JUNIOR_TURF.y, JUNIOR_TURF.w, JUNIOR_TURF.h, '#3b7f48');
+  const court = { x: JUNIOR_PITCH.x, y: JUNIOR_PITCH.y, w: JUNIOR_PITCH.w, h: JUNIOR_PITCH.h };
+  rect(ctx, court.x - 12, court.y - 10, court.w + 24, court.h + 20, '#24506b');
+  rect(ctx, court.x, court.y, court.w, court.h, '#2f6c8c');
+  // Subtle surface speckle so it reads as a hard court, not water.
+  for (let i = 0; i < 70; i++) {
+    const seed = tileHash(i, 3, 919);
+    rect(ctx, court.x - 10 + (seed % (court.w + 20)), court.y - 8 + ((seed >>> 9) % (court.h + 16)), 2, 1, seed % 2 ? '#3a7a9b' : '#285d7a');
+  }
+  ctx.strokeStyle = '#f6f1de';
   ctx.lineWidth = 2;
-  ctx.strokeRect(JUNIOR_PITCH.x, JUNIOR_PITCH.y, JUNIOR_PITCH.w, JUNIOR_PITCH.h);
-  ctx.beginPath();
-  ctx.moveTo(JUNIOR_PITCH.centerX, JUNIOR_PITCH.y);
-  ctx.lineTo(JUNIOR_PITCH.centerX, JUNIOR_PITCH.y + JUNIOR_PITCH.h);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(JUNIOR_PITCH.centerX, JUNIOR_PITCH.centerY, 24, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.strokeRect(JUNIOR_PITCH.x, JUNIOR_PITCH.centerY - TILE, TILE, 2 * TILE);
-  ctx.strokeRect(JUNIOR_PITCH.right - TILE, JUNIOR_PITCH.centerY - TILE, TILE, 2 * TILE);
-  rect(ctx, JUNIOR_PITCH.x + 6, JUNIOR_PITCH.centerY - 2, 14, 4, C.chalk);
-  rect(ctx, JUNIOR_PITCH.x + 20, JUNIOR_PITCH.centerY - 2, 4, 4, C.chalk);
+  ctx.strokeRect(court.x + 1, court.y + 1, court.w - 2, court.h - 2);
+  // Transverse lines split the court into thirds.
+  [1, 2].forEach((n) => {
+    const lx = Math.round(court.x + (court.w * n) / 3);
+    ctx.beginPath(); ctx.moveTo(lx, court.y + 1); ctx.lineTo(lx, court.y + court.h - 1); ctx.stroke();
+  });
+  ctx.beginPath(); ctx.arc(JUNIOR_PITCH.centerX, JUNIOR_PITCH.centerY, 6, 0, Math.PI * 2); ctx.stroke();
+  // Goal circles (semicircles) and the goal rings.
+  ctx.beginPath(); ctx.arc(court.x + 1, JUNIOR_PITCH.centerY, 34, -Math.PI / 2, Math.PI / 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(court.x + court.w - 1, JUNIOR_PITCH.centerY, 34, Math.PI / 2, Math.PI * 1.5); ctx.stroke();
+  [court.x + 3, court.x + court.w - 7].forEach((postX) => {
+    rect(ctx, postX - 1, JUNIOR_PITCH.centerY - 3, 6, 6, C.ink);
+    rect(ctx, postX, JUNIOR_PITCH.centerY - 2, 4, 4, '#d9dfe3');
+    rect(ctx, postX + 1, JUNIOR_PITCH.centerY - 1, 2, 2, '#f08a3c');
+  });
 
   // Layered senior perimeter rails leave a grass buffer beyond the east goal box.
   const fx = SENIOR_FENCE.leftX;
@@ -237,7 +305,7 @@ function drawPitch(ctx: CanvasRenderingContext2D) {
   for (let y = SENIOR_FENCE.topY + 15; y < SENIOR_FENCE.bottomY; y += 25) rect(ctx, SENIOR_FENCE.rightX - 4, y, 10, 3, '#f0d49a');
 
   label(ctx, 'SENIOR OVAL', SENIOR_PITCH.centerX, SENIOR_PITCH.bottom - 8, '#f7efd5', 11);
-  label(ctx, 'JUNIOR FIELD', JUNIOR_PITCH.centerX, JUNIOR_PITCH.y - 6, '#f7efd5', 10);
+  label(ctx, 'NETBALL COURT', JUNIOR_PITCH.centerX, JUNIOR_PITCH.bottom + 27, '#f7efd5', 10);
 }
 
 function drawJuniorFence(ctx: CanvasRenderingContext2D) {
@@ -336,7 +404,7 @@ function drawInteriorFloor(ctx: CanvasRenderingContext2D) {
   // Team-green welcome rug with a gold pixel border.
   rect(ctx, 9 * TILE + 4, 13 * TILE + 2, 4 * TILE - 8, TILE + 5, '#17583f');
   stroke(ctx, 9 * TILE + 8, 13 * TILE + 6, 4 * TILE - 16, TILE - 2, '#e2b858', 2);
-  label(ctx, 'GOOD SPORTS', 11 * TILE, 14 * TILE + 3, '#f3d77c', 9);
+  label(ctx, 'GOOD SPORTS', 11 * TILE, 14 * TILE + 3, '#f3d77c', 9, false);
 }
 
 function drawWall(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h = 20) {
@@ -392,7 +460,7 @@ function drawFrame(ctx: CanvasRenderingContext2D, x: number, y: number, motif: s
   rect(ctx, x + 5, y + 5, 6, 5, '#5e8c59');
   rect(ctx, x + 12, y + 5, 4, 5, '#b95946');
   rect(ctx, x + 17, y + 5, 8, 5, '#476a86');
-  label(ctx, motif, x + 15, y + 21, '#f3d488', 7);
+  label(ctx, motif, x + 15, y + 21, '#f3d488', 7, false);
   stroke(ctx, x, y, 31, 15, C.ink, 2);
 }
 
@@ -516,7 +584,7 @@ function drawLounge(ctx: CanvasRenderingContext2D) {
   rect(ctx, 14 * TILE + 22, 13 * TILE + 25, 17, 4, '#e2bd78');
   // Plant in a striped terracotta pot.
   drawPlant(ctx, 18 * TILE - 8, 13 * TILE + 10, 0.8);
-  label(ctx, 'MEMBERS LOUNGE', 16 * TILE, 11 * TILE + 22, '#f4dfab', 8);
+  label(ctx, 'MEMBERS LOUNGE', 14.6 * TILE, 11 * TILE + 22, '#f4dfab', 8);
 }
 
 function drawPlant(ctx: CanvasRenderingContext2D, x: number, y: number, scale = 1) {
@@ -624,6 +692,33 @@ function drawWellbeingNook(ctx: CanvasRenderingContext2D) {
   drawPlant(ctx, 30 * TILE + 2, 19 * TILE + 29, 0.8);
 }
 
+// Each character gets something that says what they do at the club, so people are easy to
+// tell apart at a glance: a coach's cap and whistle, the bar manager's apron, hi-vis for grounds.
+type Look = {
+  headwear?: 'cap' | 'bucket' | 'headset';
+  headwearColor?: string;
+  outfit?: 'apron' | 'blazer' | 'coat' | 'hivis' | 'firstaid';
+  prop?: 'whistle' | 'lanyard' | 'clipboard' | 'stethoscope';
+  glasses?: boolean;
+  hair?: string;
+  hairStyle?: number;
+};
+
+const LOOKS: Record<string, Look> = {
+  npc_bar_brodie: { outfit: 'apron', hairStyle: 1 },
+  npc_alex_rsa: { prop: 'lanyard', hairStyle: 2 },
+  npc_president_pat: { outfit: 'blazer', hair: '#b9b4aa', hairStyle: 0 },
+  npc_morgan_sec: { prop: 'clipboard', glasses: true, hairStyle: 2 },
+  npc_coach_marcus: { headwear: 'cap', headwearColor: '#1f7a4c', prop: 'whistle' },
+  npc_taylor_events: { headwear: 'headset', hairStyle: 1 },
+  npc_coach_sam: { headwear: 'cap', headwearColor: '#6b4fc9', prop: 'whistle' },
+  npc_riley_welfare: { outfit: 'hivis', prop: 'lanyard', hairStyle: 2 },
+  npc_jess_compliance: { prop: 'clipboard', glasses: true, hairStyle: 1 },
+  npc_dr_jordan: { outfit: 'coat', prop: 'stethoscope', glasses: true, hairStyle: 0 },
+  npc_casey_health: { outfit: 'firstaid', prop: 'lanyard', hairStyle: 1 },
+  npc_sam_grounds: { outfit: 'hivis', headwear: 'bucket', headwearColor: '#a08a5a' },
+};
+
 function drawPixelSprite(ctx: CanvasRenderingContext2D, centerX: number, feetY: number, options: {
   dir: PlayerPosition['dir'];
   shirt: string;
@@ -633,6 +728,7 @@ function drawPixelSprite(ctx: CanvasRenderingContext2D, centerX: number, feetY: 
   hat?: boolean;
   bob?: number;
   style?: number;
+  look?: Look;
 }) {
   const scale = 2;
   const originX = Math.round(centerX - 16);
@@ -663,12 +759,49 @@ function drawPixelSprite(ctx: CanvasRenderingContext2D, centerX: number, feetY: 
   else if (options.dir === 'left') p(4, 5, 1, 1, outline);
   else if (options.dir === 'right') p(11, 5, 1, 1, outline);
   else { p(5, 5, 6, 1, options.skin ?? '#edb98c'); }
+  const look = options.look ?? {};
+  if (look.glasses && options.dir !== 'up') {
+    const g = '#1b1f27';
+    if (options.dir === 'down') { p(4, 5, 3, 1, g); p(9, 5, 3, 1, g); p(7, 5, 2, 1, g); }
+    else if (options.dir === 'left') p(3, 5, 3, 1, g);
+    else p(10, 5, 3, 1, g);
+  }
+  if (look.headwear === 'cap') {
+    const cap = look.headwearColor ?? '#1f7a4c';
+    p(3, 1, 10, 2, cap); p(2, 2, 12, 1, cap);
+    p(options.dir === 'left' ? 0 : 3, 3, options.dir === 'right' ? 5 : 10, 1, '#17202a');
+    p(6, 1, 4, 1, '#f2f2ea');
+  } else if (look.headwear === 'bucket') {
+    const hat = look.headwearColor ?? '#a08a5a';
+    p(4, 0, 8, 2, hat); p(1, 2, 14, 2, hat); p(1, 3, 14, 1, '#6e5d3b');
+  } else if (look.headwear === 'headset') {
+    p(3, 1, 10, 1, '#1b1f27'); p(2, 3, 1, 3, '#1b1f27'); p(13, 3, 1, 3, '#1b1f27');
+    if (options.dir !== 'up') p(options.dir === 'left' ? 3 : 11, 6, 3, 1, '#1b1f27');
+  }
   // Jersey, dark hems, sleeves and a team-colour accent.
   p(4, 9, 8, 6, options.shirt); p(2, 10, 2, 4, options.shirt); p(12, 10, 2, 4, options.shirt);
   p(4, 14, 8, 1, outline); p(6, 9, 1, 6, options.accent); p(9, 9, 1, 6, options.accent);
   p(4, 9, 2, 1, '#fff0d2'); p(10, 10, 2, 2, '#efc85e');
   p(5, 13, 6, 1, '#253946');
   p(3, 12, 1, 2, '#e3a97d'); p(12, 12, 1, 2, '#e3a97d');
+  if (look.outfit === 'apron') {
+    p(5, 10, 6, 6, '#5b3a29'); p(5, 9, 1, 1, '#5b3a29'); p(10, 9, 1, 1, '#5b3a29'); p(6, 12, 4, 1, '#7a5238');
+  } else if (look.outfit === 'blazer') {
+    p(4, 9, 2, 6, '#22314d'); p(10, 9, 2, 6, '#22314d'); p(2, 10, 2, 4, '#22314d'); p(12, 10, 2, 4, '#22314d');
+    p(6, 9, 4, 1, '#f5f2ea'); p(7, 9, 2, 5, '#b3262d');
+  } else if (look.outfit === 'coat') {
+    p(4, 9, 2, 7, '#f4f2ea'); p(10, 9, 2, 7, '#f4f2ea'); p(2, 10, 2, 4, '#f4f2ea'); p(12, 10, 2, 4, '#f4f2ea');
+  } else if (look.outfit === 'hivis') {
+    p(4, 9, 8, 6, '#d9ea3c'); p(4, 12, 8, 1, '#f4f6f0'); p(5, 9, 1, 3, '#f4f6f0'); p(10, 9, 1, 3, '#f4f6f0');
+  } else if (look.outfit === 'firstaid') {
+    p(6, 10, 4, 4, '#f7f7f2'); p(7, 10, 2, 4, '#d63a3a'); p(6, 11, 4, 2, '#d63a3a');
+  }
+  if (options.dir !== 'up') {
+    if (look.prop === 'whistle') { p(6, 9, 1, 3, '#e8e2cf'); p(9, 9, 1, 3, '#e8e2cf'); p(7, 12, 2, 1, '#c3cbd1'); }
+    else if (look.prop === 'lanyard') { p(6, 9, 1, 3, '#f4c45c'); p(9, 9, 1, 3, '#f4c45c'); p(7, 12, 2, 2, '#f7f7f2'); }
+    else if (look.prop === 'stethoscope') { p(6, 9, 1, 4, '#26313f'); p(9, 9, 1, 4, '#26313f'); p(7, 13, 2, 1, '#9aa7b3'); }
+    else if (look.prop === 'clipboard') { p(12, 11, 3, 4, '#8a5a32'); p(13, 11, 1, 1, '#c9ccd1'); p(12, 12, 3, 2, '#f5f3ea'); }
+  }
   // Lower kit and boots.
   p(4, 15, 4, 7, '#263b55'); p(8, 15, 4, 7, '#263b55');
   p(4, 20, 4, 2, '#405c77'); p(8, 20, 4, 2, '#405c77');
@@ -691,36 +824,36 @@ function drawNPC(ctx: CanvasRenderingContext2D, npc: NPC, nearbyNPC: NPC | null,
     accent: index % 2 ? '#ead78f' : '#f3e4c4',
     hair: ['#49352e', '#292d37', '#c3b69a', '#3c2e2d', '#322b2b', '#603b2e'][index % 6],
     skin: ['#ecc09b', '#d99d78', '#e9c9a7', '#d7a17e'][index % 4],
-    style: index % 3,
+    style: LOOKS[npc.id]?.hairStyle ?? index % 3,
     bob,
+    look: LOOKS[npc.id],
+    ...(LOOKS[npc.id]?.hair ? { hair: LOOKS[npc.id].hair } : {}),
   });
   if (done) {
     drawPixelBubble(ctx, nx, feetY - 55, '✓', '#4aa86a');
   } else if (isNearby) {
     drawPixelBubble(ctx, nx, feetY - 59 + Math.sin(time * 3) * 2, '!', '#ef6a48');
   } else {
-    // A tiny white pixel speech balloon replaces the old floating question marker.
-    const bx = nx - 7;
-    const by = feetY - 55 + bob;
-    rect(ctx, bx - 2, by - 2, 18, 13, C.ink);
-    rect(ctx, bx, by, 14, 9, '#fff7dd');
-    rect(ctx, bx + 2, by + 2, 2, 2, '#6c6759');
-    rect(ctx, bx + 6, by + 2, 2, 2, '#6c6759');
-    rect(ctx, bx + 10, by + 2, 2, 2, '#6c6759');
-    rect(ctx, bx + 3, by + 9, 3, 3, C.ink);
-    rect(ctx, bx + 4, by + 9, 2, 2, '#fff7dd');
+    // Classic RPG quest marker: a small gold "!" tag. Quieter than a speech bubble on everyone.
+    const mx = Math.round(nx - 6);
+    const my = Math.round(feetY - 60 + bob);
+    rect(ctx, mx - 1, my - 1, 14, 18, C.ink);
+    rect(ctx, mx, my, 12, 16, '#f6c445');
+    rect(ctx, mx + 5, my + 3, 3, 7, C.ink);
+    rect(ctx, mx + 5, my + 11, 3, 3, C.ink);
+    rect(ctx, mx + 1, my + 1, 10, 1, '#fde68a');
   }
-  // Small, dark name plate stays legible against both grass and floors.
+  // Name plate: readable sans-serif on a dark plate (about 15:1 contrast).
   const name = npc.name;
-  ctx.font = 'bold 8px monospace';
-  const width = Math.max(31, Math.ceil(ctx.measureText(name).width + 8));
-  const plateY = feetY - 2;
-  rect(ctx, nx - width / 2, plateY, width, 12, '#26353a');
-  rect(ctx, nx - width / 2 + 2, plateY + 2, width - 4, 2, '#e1b766');
-  ctx.font = 'bold 8px monospace';
+  ctx.font = SIGN_FONT;
+  const width = Math.ceil(ctx.measureText(name).width + 12);
+  const plateY = Math.round(feetY + 1);
+  const left = Math.round(nx - width / 2);
+  rect(ctx, left, plateY, width, 16, done ? '#2f8a55' : '#c99a3e');
+  rect(ctx, left + 1, plateY + 1, width - 2, 14, '#111b22');
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#fff4d3';
-  ctx.fillText(name, nx, plateY + 9);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(name, Math.round(nx), plateY + 12);
   ctx.textAlign = 'start';
 }
 
