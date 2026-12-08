@@ -78,3 +78,23 @@
 .view-bar button[aria-pressed="true"] { background: #10b981; border-color: #10b981; color: #052e1c; }
 .view-bar button:focus-visible { outline: 3px solid #f6c445; outline-offset: 2px; }
 @media (max-width: 640px) { .view-bar__text { display: none; } .view-bar button { padding: 0 10px; } }
+
+/* Phone thumb controls over the 3D view (shown on small screens only) */
+.thumb-controls { display: none; }
+@media (max-width: 639px) {
+  .thumb-controls { display: block; position: absolute; inset: auto 0 0 0; height: 0; z-index: 25; pointer-events: none; }
+  .thumb-pad { position: absolute; left: 10px; bottom: 10px; display: grid; grid-template-columns: repeat(3, 52px); grid-template-rows: repeat(3, 52px); gap: 4px; pointer-events: auto; }
+  .thumb-pad button, .thumb-talk {
+    display: grid; place-items: center; border-radius: 14px; border: 2px solid rgba(255,255,255,.55);
+    background: rgba(15, 23, 42, .62); color: #fff; touch-action: manipulation; -webkit-user-select: none; user-select: none;
+  }
+  .thumb-pad svg { width: 26px; height: 26px; }
+  .thumb-up { grid-column: 2; grid-row: 1; } .thumb-left { grid-column: 1; grid-row: 2; }
+  .thumb-right { grid-column: 3; grid-row: 2; } .thumb-down { grid-column: 2; grid-row: 3; }
+  .thumb-pad button:active { background: rgba(16, 185, 129, .75); }
+  .thumb-talk { position: absolute; right: 14px; bottom: 40px; width: 76px; height: 76px; border-radius: 50%; font: 800 16px/1 system-ui, sans-serif; pointer-events: auto; }
+  .thumb-talk--ready { background: #f6c445; color: #13212d; border-color: #fff3c4; }
+  .thumb-pad button:focus-visible, .thumb-talk:focus-visible { outline: 3px solid #f6c445; outline-offset: 2px; }
+  .prompt--top { top: 10px !important; bottom: auto !important; }
+  .scene3d { aspect-ratio: 3 / 4; }
+}

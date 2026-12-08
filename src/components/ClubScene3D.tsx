@@ -21,6 +21,8 @@ export interface ClubScene3DProps {
   retro: boolean;
   label: string;
   onSwipeRotate: (step: 1 | -1) => void;
+  onTapTile: (x: number, y: number) => void;
+  onPinchZoom: (factor: number) => void;
 }
 
 const T = TILE_SIZE;
@@ -53,6 +55,8 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
+    // Swipes, pinches and taps belong to the game, not to page scrolling.
+    renderer.domElement.style.touchAction = 'none';
     host.prepend(renderer.domElement);
 
     const scene = new THREE.Scene();
@@ -548,12 +552,19 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
       const diff = ((target - yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
       yaw = snap || reduceMotion ? target : yaw + diff * (1 - Math.exp(-dt * 6));
       const sy = Math.sin(yaw), cy = Math.cos(yaw);
+      // Tall phone screens show less side to side, so pull back and widen the lens.
+      const aspect = host.clientWidth / Math.max(1, host.clientHeight);
+      const portrait = aspect < 1;
+      const fov = portrait ? 56 : 48;
+      if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
       if (wide) {
         wantLook.set(MAP_COLS / 2, 0, MAP_ROWS / 2);
         wantPos.set(MAP_COLS / 2 + sy * 22 * zoom, 26 * zoom, MAP_ROWS / 2 + cy * 22 * zoom);
       } else {
         wantLook.set(you.position.x, 0.9, you.position.z);
-        wantPos.set(you.position.x + sy * 8.2 * zoom, 7.2 * zoom + 0.6, you.position.z + cy * 8.2 * zoom);
+        // On tall screens, climb higher rather than further back: more club, less sky.
+        const lift = portrait ? 1.55 : 1, reach = portrait ? 1.1 : 1;
+        wantPos.set(you.position.x + sy * 8.2 * zoom * reach, 7.2 * zoom * lift + 0.6, you.position.z + cy * 8.2 * zoom * reach);
       }
       const k = snap || reduceMotion ? 1 : 1 - Math.exp(-dt * 6);
       camLook.lerp(wantLook, k);
@@ -597,9 +608,12 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
 
     // ---------- Size, swipe, loop ----------
     let retro = latest.current.retro;
+    let quality = 1; // drops to 0.75 then 0.55 if the device struggles
+    const lights: THREE.PointLight[] = [];
+    scene.traverse((o) => { if ((o as THREE.PointLight).isPointLight) lights.push(o as THREE.PointLight); });
     const resize = () => {
       const r = Math.min(window.devicePixelRatio || 1, 2);
-      renderer.setPixelRatio(retro ? Math.max(0.5, r * 0.45) : r);
+      renderer.setPixelRatio((retro ? Math.max(0.5, r * 0.45) : r) * quality);
       renderer.setSize(host.clientWidth, host.clientHeight, false);
       camera.aspect = host.clientWidth / Math.max(1, host.clientHeight);
       camera.updateProjectionMatrix();
@@ -608,21 +622,71 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
     ro.observe(host);
     resize();
 
-    let sx: number | null = null, sy0 = 0;
-    const down = (e: PointerEvent) => { sx = e.clientX; sy0 = e.clientY; };
-    const up = (e: PointerEvent) => {
-      if (sx === null) return;
-      const dx = e.clientX - sx, dy = e.clientY - sy0;
-      sx = null;
-      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) latest.current.onSwipeRotate(dx < 0 ? 1 : -1);
+    // Touch and mouse: tap to walk, swipe sideways to turn, pinch to zoom.
+    const pts = new Map<number, { x: number; y: number }>();
+    let gesture: { x: number; y: number; t: number; pinch: boolean } | null = null;
+    let pinchDist = 0;
+    const tapRay = new THREE.Raycaster(), ndc = new THREE.Vector2(), groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hitPoint = new THREE.Vector3();
+    const tapAt = (clientX: number, clientY: number) => {
+      const r = renderer.domElement.getBoundingClientRect();
+      ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+      tapRay.setFromCamera(ndc, camera);
+      const hitPerson = tapRay.intersectObjects(npcs.map((n) => n.mesh), true)[0];
+      if (hitPerson) {
+        const owner = npcs.find((n) => { let o: THREE.Object3D | null = hitPerson.object; while (o) { if (o === n.mesh) return true; o = o.parent; } return false; });
+        if (owner) { latest.current.onTapTile(owner.npc.x, owner.npc.y); return; }
+      }
+      if (tapRay.ray.intersectPlane(groundPlane, hitPoint)) latest.current.onTapTile(Math.floor(hitPoint.x), Math.floor(hitPoint.z));
     };
+    const down = (e: PointerEvent) => {
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 1) gesture = { x: e.clientX, y: e.clientY, t: performance.now(), pinch: false };
+      if (pts.size === 2) {
+        const [a, b] = [...pts.values()];
+        pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+        if (gesture) gesture.pinch = true;
+      }
+    };
+    const moveP = (e: PointerEvent) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 2 && pinchDist > 0) {
+        const [a, b] = [...pts.values()];
+        const d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (Math.abs(d - pinchDist) > 4) { latest.current.onPinchZoom(pinchDist / d); pinchDist = d; }
+      }
+    };
+    const up = (e: PointerEvent) => {
+      pts.delete(e.pointerId);
+      if (pts.size > 0 || !gesture) return;
+      const g = gesture; gesture = null;
+      if (g.pinch) return;
+      const dx = e.clientX - g.x, dy = e.clientY - g.y;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) latest.current.onSwipeRotate(dx < 0 ? 1 : -1);
+      else if (Math.hypot(dx, dy) < 10 && performance.now() - g.t < 600) tapAt(e.clientX, e.clientY);
+    };
+    const cancel = (e: PointerEvent) => { pts.delete(e.pointerId); if (!pts.size) gesture = null; };
     renderer.domElement.addEventListener('pointerdown', down);
+    renderer.domElement.addEventListener('pointermove', moveP);
     renderer.domElement.addEventListener('pointerup', up);
+    renderer.domElement.addEventListener('pointercancel', cancel);
 
     let lastX = start.x, lastY = start.y, raf = 0, last = performance.now();
+    const started = last; let avgDt = 1 / 60, slowSince = 0;
     aim(0, true);
     const frame = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      const rawDt = (now - last) / 1000;
+      const dt = Math.min(0.05, rawDt); last = now;
+      // Slow device? After a short warm-up, drop resolution, then switch off the extra lights.
+      avgDt = avgDt * 0.95 + Math.min(rawDt, 0.25) * 0.05;
+      if (now - started > 2500 && quality > 0.55 && avgDt > 1 / 26) {
+        if (slowSince === 0) slowSince = now;
+        else if (now - slowSince > 1500) {
+          quality = quality > 0.8 ? 0.75 : 0.55;
+          if (quality <= 0.55) lights.forEach((l) => { l.visible = false; });
+          resize(); slowSince = 0; avgDt = 1 / 60;
+        }
+      } else slowSince = 0;
       const t = now / 1000;
       const p = latest.current;
       if (p.retro !== retro) { retro = p.retro; resize(); }
@@ -661,7 +725,9 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
       cancelAnimationFrame(raf);
       ro.disconnect();
       renderer.domElement.removeEventListener('pointerdown', down);
+      renderer.domElement.removeEventListener('pointermove', moveP);
       renderer.domElement.removeEventListener('pointerup', up);
+      renderer.domElement.removeEventListener('pointercancel', cancel);
       npcs.forEach((n) => n.tag.remove());
       scene.traverse((o) => { if ((o as THREE.Mesh).geometry) (o as THREE.Mesh).geometry.dispose(); });
       disposables.forEach((d) => d.dispose());

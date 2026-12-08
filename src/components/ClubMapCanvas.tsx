@@ -216,13 +216,80 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
     [isTileBlocked, checkNearbyNPC]
   );
 
+  // ---- Tap or click to walk: find a route round walls and people, then step along it ----
+  const playerRef = useRef(player);
+  playerRef.current = player;
+  const pathRef = useRef<[number, number][]>([]);
+  const pendingTalkRef = useRef<NPC | null>(null);
+  const [autoWalking, setAutoWalking] = useState(false);
+  const stopAutoWalk = useCallback(() => { pathRef.current = []; pendingTalkRef.current = null; setAutoWalking(false); }, []);
+
+  const findPath = useCallback((sx: number, sy: number, goals: Set<string>): [number, number][] | null => {
+    if (goals.has(`${sx},${sy}`)) return [];
+    const prev = new Map<string, string>();
+    const queue: [number, number][] = [[sx, sy]];
+    prev.set(`${sx},${sy}`, '');
+    while (queue.length) {
+      const [x, y] = queue.shift() as [number, number];
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy, k = `${nx},${ny}`;
+        if (prev.has(k) || isTileBlocked(nx, ny)) continue;
+        prev.set(k, `${x},${y}`);
+        if (goals.has(k)) {
+          const out: [number, number][] = [];
+          for (let cur = k; cur && cur !== `${sx},${sy}`; cur = prev.get(cur) as string) out.unshift(cur.split(',').map(Number) as [number, number]);
+          return out;
+        }
+        queue.push([nx, ny]);
+      }
+    }
+    return null;
+  }, [isTileBlocked]);
+
+  const walkTo = useCallback((tx: number, ty: number) => {
+    const p = playerRef.current;
+    const npc = NPCS.find((n) => Math.hypot(n.x - tx, n.y - ty) <= 1.2) ?? null;
+    if (npc && Math.hypot(p.x - npc.x, p.y - npc.y) <= 1.45) {
+      stopAutoWalk(); sounds.playSelectSound(); onInteractNPC(npc); return;
+    }
+    const cx = npc ? npc.x : tx, cy = npc ? npc.y : ty;
+    const goals = new Set<string>();
+    if (!npc && !isTileBlocked(cx, cy)) goals.add(`${cx},${cy}`);
+    else for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!isTileBlocked(cx + dx, cy + dy)) goals.add(`${cx + dx},${cy + dy}`);
+    const path = goals.size ? findPath(p.x, p.y, goals) : null;
+    if (!path) { sounds.playCollisionSound(); return; }
+    pathRef.current = path;
+    pendingTalkRef.current = npc;
+    setAutoWalking(path.length > 0);
+    if (!path.length && npc) { sounds.playSelectSound(); onInteractNPC(npc); }
+  }, [findPath, isTileBlocked, onInteractNPC, stopAutoWalk]);
+
+  useEffect(() => {
+    if (!autoWalking) return;
+    const id = window.setInterval(() => {
+      const next = pathRef.current.shift();
+      const p = playerRef.current;
+      if (!next) {
+        setAutoWalking(false);
+        const npc = pendingTalkRef.current; pendingTalkRef.current = null;
+        if (npc && Math.hypot(npc.x - p.x, npc.y - p.y) <= 1.45) { sounds.playSelectSound(); onInteractNPC(npc); }
+        return;
+      }
+      const dx = next[0] - p.x, dy = next[1] - p.y;
+      if (Math.abs(dx) + Math.abs(dy) !== 1) { stopAutoWalk(); return; }
+      tryMove(dx, dy, dx > 0 ? 'right' : dx < 0 ? 'left' : dy > 0 ? 'down' : 'up');
+    }, 170);
+    return () => window.clearInterval(id);
+  }, [autoWalking, tryMove, onInteractNPC, stopAutoWalk]);
+
   // On screen, "up" walks away from you. In 3D the camera can turn, so screen directions
   // are mapped to grid directions for the current camera quarter.
   const move = useCallback((screen: Dir) => {
+    if (pathRef.current.length || pendingTalkRef.current) stopAutoWalk();
     const dir = view === '3d' ? CLOCK[(CLOCK.indexOf(screen) - quarter + 4) % 4] : screen;
     const [dx, dy] = STEP[dir];
     tryMove(dx, dy, dir);
-  }, [view, quarter, tryMove]);
+  }, [view, quarter, tryMove, stopAutoWalk]);
 
   const SIDES = ['south', 'east', 'north', 'west'];
   const rotate = useCallback((step: 1 | -1) => {
@@ -233,6 +300,23 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // Thumb pad: press and hold to keep walking.
+  const holdRef = useRef<number | null>(null);
+  const moveRef = useRef(move);
+  moveRef.current = move;
+  const startHold = (dir: Dir) => {
+    moveRef.current(dir);
+    if (holdRef.current) window.clearInterval(holdRef.current);
+    holdRef.current = window.setInterval(() => moveRef.current(dir), 180);
+  };
+  const endHold = () => { if (holdRef.current) { window.clearInterval(holdRef.current); holdRef.current = null; } };
+  useEffect(() => endHold, []);
+  const padProps = (dir: Dir) => ({
+    onPointerDown: (e: React.PointerEvent) => { e.preventDefault(); startHold(dir); },
+    onPointerUp: endHold, onPointerLeave: endHold, onPointerCancel: endHold,
+    onClick: (e: React.MouseEvent) => { if (e.detail === 0) move(dir); },
+  });
+
   const zoomBy = useCallback((d: number) => setZoom((z) => Math.min(1.6, Math.max(0.55, z + d))), []);
   const switchView = (next: View) => {
     setView(next);
@@ -331,31 +415,7 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
     const targetTx = Math.floor(clickX / TILE_SIZE);
     const targetTy = Math.floor(clickY / TILE_SIZE);
 
-    // If clicked on or adjacent to an NPC, turn towards and interact if close
-    const clickedNPC = NPCS.find(
-      (n) => Math.hypot(n.x - targetTx, n.y - targetTy) <= 1.2
-    );
-
-    if (clickedNPC) {
-      const dist = Math.hypot(player.x - clickedNPC.x, player.y - clickedNPC.y);
-      if (dist <= 1.8) {
-        sounds.playSelectSound();
-        onInteractNPC(clickedNPC);
-        return;
-      }
-    }
-
-    // Step 1 tile towards target
-    const dx = Math.sign(targetTx - player.x);
-    const dy = Math.sign(targetTy - player.y);
-
-    if (Math.abs(targetTx - player.x) >= Math.abs(targetTy - player.y)) {
-      if (dx > 0) tryMove(1, 0, 'right');
-      else if (dx < 0) tryMove(-1, 0, 'left');
-    } else {
-      if (dy > 0) tryMove(0, 1, 'down');
-      else if (dy < 0) tryMove(0, -1, 'up');
-    }
+    walkTo(targetTx, targetTy);
   };
 
   // Rendering Game Loop
@@ -413,7 +473,7 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
 
           <button
             onClick={onOpenHub}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg transition-colors shadow-sm"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-600 rounded-lg transition-colors shadow-sm"
           >
             <HelpCircle className="w-3.5 h-3.5" />
             <span>Club-Dex Hub</span>
@@ -454,6 +514,8 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
               wide={wide}
               retro={retro}
               onSwipeRotate={rotate}
+              onTapTile={walkTo}
+              onPinchZoom={(factor) => setZoom((z) => Math.min(1.6, Math.max(0.55, z * factor)))}
               label={`3D view of the club grounds. You are in the ${currentZoneName}.${nearbyNPC ? ` ${nearbyNPC.name}, ${nearbyNPC.role}, is next to you.` : ''} Use the arrow keys or the direction buttons to walk.`}
             />
           </Suspense>
@@ -470,9 +532,29 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
         />
         )}
 
+        {/* Phone thumb controls over the 3D view: pad bottom-left, Talk bottom-right */}
+        {view === '3d' && (
+          <div className="thumb-controls" role="group" aria-label="Walk and talk">
+            <div className="thumb-pad">
+              <button type="button" className="thumb-up" aria-label="Walk up" {...padProps('up')}><ChevronUp aria-hidden="true" /></button>
+              <button type="button" className="thumb-left" aria-label="Walk left" {...padProps('left')}><ChevronLeft aria-hidden="true" /></button>
+              <button type="button" className="thumb-right" aria-label="Walk right" {...padProps('right')}><ChevronRight aria-hidden="true" /></button>
+              <button type="button" className="thumb-down" aria-label="Walk down" {...padProps('down')}><ChevronDown aria-hidden="true" /></button>
+            </div>
+            <button
+              type="button"
+              className={`thumb-talk${nearbyNPC ? ' thumb-talk--ready' : ''}`}
+              aria-label={nearbyNPC ? `Talk to ${nearbyNPC.name}` : 'Talk (walk next to someone first)'}
+              onClick={() => { if (nearbyNPC) { sounds.playSelectSound(); onInteractNPC(nearbyNPC); } }}
+            >
+              Talk
+            </button>
+          </div>
+        )}
+
         {/* Floating Proximity Action Button when near NPC */}
         {nearbyNPC && (
-          <div className="dialogue-prompt-float absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 bg-slate-900/95 border-2 border-amber-400 rounded-xl px-4 py-2.5 shadow-xl">
+          <div className={`dialogue-prompt-float${view === '3d' ? ' prompt--top' : ''} absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 bg-slate-900/95 border-2 border-amber-400 rounded-xl px-4 py-2.5 shadow-xl`}>
             <MessageSquare className="w-5 h-5 text-amber-400 shrink-0" />
             <div className="text-left pr-2">
               <p className="text-xs font-bold text-white">
@@ -504,7 +586,7 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
       </ul>
 
       {/* On-Screen Mobile / Touch Direction Controls */}
-      <div className="mt-4 flex flex-col items-center gap-2 sm:hidden">
+      <div className={`mt-4 flex-col items-center gap-2 sm:hidden ${view === '3d' ? 'hidden' : 'flex'}`}>
         <button
           aria-label="Walk up"
           onClick={() => move('up')}
@@ -563,7 +645,7 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
           <kbd className="px-1.5 py-0.5 bg-slate-800 border border-slate-700 rounded text-slate-300 font-mono text-[11px]">Space</kbd> / <kbd className="px-1.5 py-0.5 bg-slate-800 border border-slate-700 rounded text-slate-300 font-mono text-[11px]">E</kbd> to Interact
         </span>
         <span aria-hidden="true">·</span>
-        <span>Click anywhere on map to step there</span>
+        <span>Click or tap anywhere on the map to walk there</span>
       </div>
     </div>
   );
