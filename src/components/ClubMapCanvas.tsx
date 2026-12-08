@@ -1,10 +1,19 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback, Suspense, lazy } from 'react';
 import { NPC, PlayerPosition } from '../types/game';
 import { NPCS } from '../data/goodSportsQuestions';
 import { sounds } from '../utils/audio';
 import { drawClubMap } from './clubhouse-pixel-art';
 import { GRANDSTAND, MAP_COLS, MAP_HEIGHT, MAP_ROWS, MAP_WIDTH, SENIOR_FENCE, TILE_SIZE } from './club-map-geometry';
-import { MessageSquare, Compass, Volume2, VolumeX, HelpCircle, Award, ChevronUp, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
+import { MessageSquare, Compass, Volume2, VolumeX, HelpCircle, Award, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, RotateCcw, RotateCw, ZoomIn, ZoomOut } from 'lucide-react';
+
+// The 3D view loads only when someone switches to it, so the 2D game stays light.
+const ClubScene3D = lazy(() => import('./ClubScene3D'));
+type View = '2d' | '3d';
+type Dir = 'up' | 'down' | 'left' | 'right';
+const CLOCK: Dir[] = ['up', 'right', 'down', 'left'];
+const STEP: Record<Dir, [number, number]> = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+const VIEW_KEY = 'gsq-map-view';
+const readView = (): View => { try { return window.localStorage.getItem(VIEW_KEY) === '3d' ? '3d' : '2d'; } catch { return '2d'; } };
 
 // Draw at the screen's pixel density (capped at 2x) so signs and name plates stay sharp.
 const RENDER_SCALE = typeof window === 'undefined' ? 1 : Math.min(2, Math.max(1, Math.round(window.devicePixelRatio || 1)));
@@ -127,6 +136,12 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
 
   const [nearbyNPC, setNearbyNPC] = useState<NPC | null>(null);
   const [currentZoneName, setCurrentZoneName] = useState<string>('Clubhouse Foyer');
+  const [view, setView] = useState<View>(readView);
+  const [quarter, setQuarter] = useState(0);
+  const [zoom, setZoom] = useState(1);
+  const [wide, setWide] = useState(false);
+  const [retro, setRetro] = useState(true);
+  const [viewNote, setViewNote] = useState('');
   const animationFrameRef = useRef<number | null>(null);
 
   // Determine which zone player is in
@@ -201,6 +216,30 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
     [isTileBlocked, checkNearbyNPC]
   );
 
+  // On screen, "up" walks away from you. In 3D the camera can turn, so screen directions
+  // are mapped to grid directions for the current camera quarter.
+  const move = useCallback((screen: Dir) => {
+    const dir = view === '3d' ? CLOCK[(CLOCK.indexOf(screen) - quarter + 4) % 4] : screen;
+    const [dx, dy] = STEP[dir];
+    tryMove(dx, dy, dir);
+  }, [view, quarter, tryMove]);
+
+  const SIDES = ['south', 'east', 'north', 'west'];
+  const rotate = useCallback((step: 1 | -1) => {
+    setQuarter((q) => {
+      const next = (q + step + 4) % 4;
+      setViewNote(`View turned. You're looking from the ${SIDES[next]} side.`);
+      return next;
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const zoomBy = useCallback((d: number) => setZoom((z) => Math.min(1.6, Math.max(0.55, z + d))), []);
+  const switchView = (next: View) => {
+    setView(next);
+    try { window.localStorage.setItem(VIEW_KEY, next); } catch { /* storage blocked: choice lasts this visit */ }
+    setViewNote(next === '3d' ? '3D view on. Turn the camera with the Rotate buttons.' : '2D map on.');
+  };
+
   // Treat each tile step as a short movement burst; stop the walk cycle cleanly at rest.
   useEffect(() => {
     if (!player.isMoving) return;
@@ -223,25 +262,25 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
         case 'w':
         case 'W':
           e.preventDefault();
-          tryMove(0, -1, 'up');
+          move('up');
           break;
         case 'ArrowDown':
         case 's':
         case 'S':
           e.preventDefault();
-          tryMove(0, 1, 'down');
+          move('down');
           break;
         case 'ArrowLeft':
         case 'a':
         case 'A':
           e.preventDefault();
-          tryMove(-1, 0, 'left');
+          move('left');
           break;
         case 'ArrowRight':
         case 'd':
         case 'D':
           e.preventDefault();
-          tryMove(1, 0, 'right');
+          move('right');
           break;
         case 'e':
         case 'E':
@@ -253,6 +292,21 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
             onInteractNPC(nearbyNPC);
           }
           break;
+        case ',':
+        case '<':
+          if (view === '3d') { e.preventDefault(); rotate(-1); }
+          break;
+        case '.':
+        case '>':
+          if (view === '3d') { e.preventDefault(); rotate(1); }
+          break;
+        case '+':
+        case '=':
+          if (view === '3d') { e.preventDefault(); zoomBy(-0.15); }
+          break;
+        case '-':
+          if (view === '3d') { e.preventDefault(); zoomBy(0.15); }
+          break;
         default:
           break;
       }
@@ -260,7 +314,7 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [tryMove, nearbyNPC, onInteractNPC]);
+  }, [move, nearbyNPC, onInteractNPC, view, rotate, zoomBy]);
 
   // Click on canvas to walk towards tile
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -322,7 +376,7 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
     return () => {
       if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
     };
-  }, [player, nearbyNPC, npcCompletionMap]);
+  }, [player, nearbyNPC, npcCompletionMap, view]);
 
   return (
     <div className="relative flex flex-col items-center select-none">
@@ -367,8 +421,43 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
         </div>
       </div>
 
+      {/* View switch and 3D camera controls */}
+      <div className="view-bar w-full max-w-5xl" role="toolbar" aria-label="Map view">
+        <div className="view-bar__switch" role="group" aria-label="Map style">
+          <button type="button" aria-pressed={view === '2d'} onClick={() => switchView('2d')}>2D map</button>
+          <button type="button" aria-pressed={view === '3d'} onClick={() => switchView('3d')}>3D view</button>
+        </div>
+        {view === '3d' && (
+          <div className="view-bar__cam">
+            <button type="button" onClick={() => rotate(-1)} aria-label="Rotate view left"><RotateCcw className="w-4 h-4" aria-hidden="true" /><span className="view-bar__text">Rotate</span></button>
+            <button type="button" onClick={() => rotate(1)} aria-label="Rotate view right"><span className="view-bar__text">Rotate</span><RotateCw className="w-4 h-4" aria-hidden="true" /></button>
+            <button type="button" onClick={() => zoomBy(-0.15)} aria-label="Zoom in"><ZoomIn className="w-4 h-4" aria-hidden="true" /></button>
+            <button type="button" onClick={() => zoomBy(0.15)} aria-label="Zoom out"><ZoomOut className="w-4 h-4" aria-hidden="true" /></button>
+            <button type="button" aria-pressed={wide} onClick={() => { setWide((w) => !w); setViewNote(wide ? 'Follow view: the camera follows you.' : 'Wide view: the camera stays still.'); }}>Wide<span className="view-bar__text">&nbsp;view</span></button>
+            <button type="button" aria-pressed={retro} onClick={() => setRetro((r) => !r)}>Retro<span className="view-bar__text">&nbsp;pixels</span></button>
+          </div>
+        )}
+        <p className="sr-only" aria-live="polite">{viewNote}</p>
+      </div>
+
       {/* Canvas Viewport Container */}
       <div className="relative border-x border-b border-slate-700 rounded-b-xl overflow-hidden bg-slate-950 shadow-2xl">
+        {view === '3d' ? (
+          <Suspense fallback={<div className="scene3d scene3d--loading">Loading the 3D club…</div>}>
+            <ClubScene3D
+              player={player}
+              nearbyNPC={nearbyNPC}
+              npcCompletionMap={npcCompletionMap}
+              collision={COLLISION_GRID}
+              quarter={quarter}
+              zoom={zoom}
+              wide={wide}
+              retro={retro}
+              onSwipeRotate={rotate}
+              label={`3D view of the club grounds. You are in the ${currentZoneName}.${nearbyNPC ? ` ${nearbyNPC.name}, ${nearbyNPC.role}, is next to you.` : ''} Use the arrow keys or the direction buttons to walk.`}
+            />
+          </Suspense>
+        ) : (
         <canvas
           ref={canvasRef}
           width={MAP_COLS * TILE_SIZE * RENDER_SCALE}
@@ -379,6 +468,7 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
           className="game-map cursor-pointer block"
           style={{ imageRendering: 'pixelated', aspectRatio: `${MAP_COLS} / ${MAP_ROWS}` }}
         />
+        )}
 
         {/* Floating Proximity Action Button when near NPC */}
         {nearbyNPC && (
@@ -417,7 +507,7 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
       <div className="mt-4 flex flex-col items-center gap-2 sm:hidden">
         <button
           aria-label="Walk up"
-          onClick={() => tryMove(0, -1, 'up')}
+          onClick={() => move('up')}
           className="w-12 h-12 bg-slate-800 active:bg-slate-700 border border-slate-600 text-white rounded-lg flex items-center justify-center font-bold text-lg shadow-md"
         >
             <ChevronUp className="w-6 h-6" aria-hidden="true" />
@@ -425,7 +515,7 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
         <div className="flex items-center gap-3">
           <button
             aria-label="Walk left"
-          onClick={() => tryMove(-1, 0, 'left')}
+          onClick={() => move('left')}
             className="w-12 h-12 bg-slate-800 active:bg-slate-700 border border-slate-600 text-white rounded-lg flex items-center justify-center font-bold text-lg shadow-md"
           >
             <ChevronLeft className="w-6 h-6" aria-hidden="true" />
@@ -448,7 +538,7 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
           </button>
           <button
             aria-label="Walk right"
-          onClick={() => tryMove(1, 0, 'right')}
+          onClick={() => move('right')}
             className="w-12 h-12 bg-slate-800 active:bg-slate-700 border border-slate-600 text-white rounded-lg flex items-center justify-center font-bold text-lg shadow-md"
           >
             <ChevronRight className="w-6 h-6" aria-hidden="true" />
@@ -456,7 +546,7 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
         </div>
         <button
           aria-label="Walk down"
-          onClick={() => tryMove(0, 1, 'down')}
+          onClick={() => move('down')}
           className="w-12 h-12 bg-slate-800 active:bg-slate-700 border border-slate-600 text-white rounded-lg flex items-center justify-center font-bold text-lg shadow-md"
         >
             <ChevronDown className="w-6 h-6" aria-hidden="true" />

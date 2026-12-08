@@ -390,7 +390,7 @@ export const TrainingModuleModal: React.FC<TrainingModuleModalProps> = ({
                                 }}
                                 className="w-full p-2.5 text-left bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-500 rounded-xl text-xs text-emerald-200 font-semibold"
                               >
-                                “Absolutely. Let's grab Dr. Jordan or I can help you call Beyond Blue (1300 22 4636). Let's catch up again at Tuesday training.”
+                                “Absolutely. Let's grab Andrew or I can help you call Beyond Blue (1300 22 4636). Let's catch up again at Tuesday training.”
                               </button>
                             </>
                           )}
