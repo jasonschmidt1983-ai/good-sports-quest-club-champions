@@ -178,10 +178,157 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
     place(box(10.2, 0.08, 1.0, barTop), 12, 1.08, tc(7));
     const chrome = lam({ color: 0xc9d1d6 });
     [9, 11, 13, 15].forEach((x) => place(cyl(0.04, 0.04, 0.35, chrome), x, 1.28, tc(7)));
-    place(box(5, 0.75, 1, lam({ color: 0x6e4a2f })), 6.5, 0.38, tc(3));
-    place(box(3, 1.6, 0.3, lam({ color: 0x9ec7d6, transparent: true, opacity: 0.8 })), 15.5, 0.9, 2.2);
-    [14.6, 15.5, 16.4].forEach((x) => place(cyl(0.12, 0.08, 0.35, lam({ color: 0xe0b23c })), x, 1.2, 2.2));
-    place(box(0.45, 0.6, 2.2, lam({ color: 0x2f5d8c })), 18.7, 0.3, 10.6);
+
+    // ---------- Clubhouse inside ----------
+    // Inner wall faces: north z=2, south z=15, west x=2, east x=19; divider x=11..12 (rows 1-6).
+    // Furniture stays on solid tiles or tight against walls so people don't walk through it.
+    const cupMat = lam({ color: 0xf4f1e6 });
+    const gold = lam({ color: 0xe0b23c }), darkWood = lam({ color: 0x4a2f1f }), midWood = lam({ color: 0x6e4a2f });
+    const faces = { north: 0, south: Math.PI, east: -Math.PI / 2, west: Math.PI / 2 } as const;
+    const panel = (w: number, h: number, map: THREE.Texture, x: number, y: number, z: number, face: keyof typeof faces) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), lam({ map }));
+      m.rotation.y = faces[face];
+      return place(m, x, y, z);
+    };
+    const framed = (w: number, h: number, map: THREE.Texture, x: number, y: number, z: number, face: keyof typeof faces) => {
+      const back = box(w + 0.12, h + 0.12, 0.05, darkWood); back.rotation.y = faces[face]; place(back, x, y, z);
+      const off = 0.03;
+      const nx = face === 'east' ? -off : face === 'west' ? off : 0, nz = face === 'north' ? off : face === 'south' ? -off : 0;
+      return panel(w, h, map, x + nx, y, z + nz, face);
+    };
+    const teamPhoto = (sky: string) => tex(96, 64, (g, w, h) => {
+      g.fillStyle = sky; g.fillRect(0, 0, w, h); g.fillStyle = '#4f9a4a'; g.fillRect(0, h * 0.62, w, h);
+      for (let row = 0; row < 2; row++) for (let i = 0; i < 9; i++) {
+        const x = 8 + i * 9 + row * 4, y = 22 + row * 14;
+        g.fillStyle = '#e9c19c'; g.fillRect(x, y, 5, 5);
+        g.fillStyle = row ? '#e0b23c' : '#1f7a4c'; g.fillRect(x - 1, y + 5, 7, 8);
+      }
+    });
+    const textTex = (lines: string[], bg: string, fg: string, w = 256, h = 160, size = 22) => tex(w, h, (g) => {
+      g.fillStyle = bg; g.fillRect(0, 0, w, h);
+      g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
+      lines.forEach((line, i) => { g.font = `${i === 0 ? 800 : 600} ${i === 0 ? size : size - 4}px system-ui, sans-serif`; g.fillText(line, w / 2, (h / (lines.length + 1)) * (i + 1)); });
+    });
+
+    // Hanging signs always face the camera, so they read from every angle.
+    const hangSign = (text: string, x: number, z: number, width = 2.4, bg = '#13212d') => {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: signTexture(text, bg, '#ffffff', 320, 52) }));
+      sp.scale.set(width, width * 52 / 320, 1);
+      return place(sp, x, 2.02, z);
+    };
+    hangSign('CLUB BAR  ·  RSA', 12, tc(7), 3.4);
+    hangSign('BOARDROOM', 6.5, 5.2, 2.8);
+    hangSign('MEMBERS LOUNGE', 16.8, 10.2, 3.0, '#5a2a2a');
+    const crSign = new THREE.Sprite(new THREE.SpriteMaterial({ map: signTexture('CHANGE ROOMS') }));
+    crSign.scale.set(3.0, 0.5, 1); place(crSign, 14, 2.75, 17.2);
+
+    // Bar: back fridge with water and soft drinks, free water station, RSA sign, stools.
+    const fridgeGlass = tex(64, 96, (g, w, h) => {
+      g.fillStyle = '#cfe7ef'; g.fillRect(0, 0, w, h);
+      for (let shelf = 0; shelf < 4; shelf++) for (let i = 0; i < 6; i++) {
+        g.fillStyle = shelf < 2 ? '#3a8fd4' : ['#f08a3c', '#e9c74a', '#d94a3d'][i % 3];
+        g.fillRect(5 + i * 9, 8 + shelf * 22, 6, 14); g.fillStyle = '#ffffff'; g.fillRect(6 + i * 9, 10 + shelf * 22, 2, 4);
+      }
+      g.fillStyle = '#9fb3ba'; for (let shelf = 1; shelf < 4; shelf++) g.fillRect(0, shelf * 22 + 4, w, 2);
+    });
+    place(box(0.7, 1.7, 0.9, lam({ color: 0xdfe5e8 })), 7.5, 0.85, 8.5);
+    panel(0.8, 1.5, fridgeGlass, 7.87, 0.88, 8.5, 'west');
+    // Free water station on the bar top: dispenser and a stack of cups.
+    place(cyl(0.16, 0.16, 0.45, lam({ color: 0x8fd0f0, transparent: true, opacity: 0.85 })), 14.6, 1.36, tc(7));
+    place(cyl(0.05, 0.04, 0.12, cupMat), 15.0, 1.18, tc(7) + 0.2);
+    place(cyl(0.05, 0.04, 0.12, cupMat), 15.15, 1.18, tc(7) + 0.2);
+    const waterSign = new THREE.Sprite(new THREE.SpriteMaterial({ map: signTexture('FREE WATER', '#1f6fa8', '#ffffff', 200, 52) }));
+    waterSign.scale.set(1.0, 0.26, 1); place(waterSign, 14.6, 1.85, tc(7));
+    framed(1.3, 0.75, textTex(['RESPONSIBLE', 'SERVICE OF ALCOHOL', 'We don’t serve anyone', 'who is intoxicated'], '#f4f1e6', '#13212d', 256, 150, 20), 12, 0.58, 7.99, 'north');
+    [[10.2, 8.3], [11.4, 8.3], [15.4, 8.3]].forEach(([x, z]) => {
+      place(cyl(0.2, 0.2, 0.06, midWood, 10), x, 0.72, z);
+      place(cyl(0.03, 0.05, 0.7, darkWood, 6), x, 0.36, z);
+    });
+
+    // Boardroom: chairs, trophy, whiteboard, team photos.
+    place(box(5, 0.75, 1, midWood), 6.5, 0.38, tc(3));
+    place(box(5.1, 0.06, 1.1, darkWood), 6.5, 0.78, tc(3));
+    const chairMat = lam({ color: 0x24324a });
+    [4.6, 5.8, 7.0, 8.2].forEach((x) => {
+      [[2.85, 0], [4.15, Math.PI]].forEach(([z, ry]) => {
+        const seat = place(box(0.42, 0.08, 0.36, chairMat), x, 0.45, z);
+        const backRest = box(0.42, 0.45, 0.06, chairMat); backRest.position.set(0, 0.24, ry ? 0.18 : -0.18); seat.add(backRest);
+      });
+    });
+    place(cyl(0.08, 0.12, 0.08, gold), 6.5, 0.85, tc(3));
+    place(cyl(0.11, 0.05, 0.28, gold), 6.5, 1.03, tc(3));
+    framed(2.0, 1.0, textTex(['ACTION PLAN', '1. Free water at the bar', '2. Smoke-free signs', '3. Safe transport'], '#fbfbf7', '#1f3a5a', 256, 128, 20), 2.03, 1.35, 4.5, 'west');
+    framed(0.9, 0.6, teamPhoto('#9cc8e3'), 4.0, 1.45, 2.03, 'north');
+    framed(0.9, 0.6, teamPhoto('#f2d7a0'), 7.5, 1.45, 2.03, 'north');
+
+    // Main hall: honour board, trophy cabinet, windows, noticeboard, doormat, smoke-free sign, plants.
+    framed(2.2, 1.0, textTex(['PREMIERS', '1998  ·  2004  ·  2016', 'Life members: ask the bar'], '#3b2416', '#e9c46a', 288, 130, 24), 15.5, 1.55, 2.03, 'north');
+    place(box(2.2, 0.9, 0.35, lam({ color: 0x5a3a26 })), 15.5, 0.45, 2.2);
+    place(box(2.1, 0.05, 0.3, lam({ color: 0x9ec7d6, transparent: true, opacity: 0.6 })), 15.5, 0.92, 2.22);
+    [14.8, 15.5, 16.2].forEach((x, i) => place(cyl(0.09, 0.06, 0.28 + i * 0.04, gold), x, 1.08, 2.2));
+    const glowIn = lam({ color: 0xffd98a, emissive: 0xffb347, emissiveIntensity: 0.45 });
+    [[12.6, 2.03, 'north'], [2.03, 9, 'west'], [2.03, 12, 'west']].forEach(([x, z, f]) => {
+      const w = box(1.1, 0.75, 0.04, glowIn); w.rotation.y = faces[f as keyof typeof faces]; place(w, x as number, 1.4, z as number);
+    });
+    const cork = tex(128, 96, (g, w, h) => {
+      noise(g, w, h, '#b88a55', ['#a67a48', '#c99a63'], 200);
+      [['#ffffff', 8, 8], ['#f6e27a', 48, 14], ['#a7d5f0', 88, 10], ['#ffffff', 20, 52], ['#b9e3b0', 64, 54]].forEach(([c, x, y]) => {
+        g.fillStyle = c as string; g.fillRect(x as number, y as number, 32, 30); g.fillStyle = '#d94a3d'; g.fillRect((x as number) + 14, (y as number) + 2, 4, 4);
+      });
+      g.fillStyle = '#1f7a4c'; g.font = '800 11px system-ui'; g.fillText('GOOD', 66, 70); g.fillText('SPORTS', 66, 81);
+    });
+    framed(1.6, 1.0, cork, 5.5, 1.4, 14.97, 'south');
+    const mat = tex(192, 64, (g, w, h) => { g.fillStyle = '#1f6b45'; g.fillRect(0, 0, w, h); g.strokeStyle = '#e0b23c'; g.lineWidth = 4; g.strokeRect(4, 4, w - 8, h - 8); g.fillStyle = '#f6c445'; g.font = '800 24px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('GOOD SPORTS', w / 2, h / 2 + 1); });
+    flat(3, 1, lam({ map: mat }), 11.5, 0.04, 14.4);
+    const noSmoke = tex(96, 96, (g, w, h) => {
+      g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);
+      g.fillStyle = '#5b5b5b'; g.fillRect(22, 40, 44, 10); g.fillStyle = '#e07b39'; g.fillRect(66, 40, 8, 10);
+      g.strokeStyle = '#d63a3a'; g.lineWidth = 8; g.beginPath(); g.arc(48, 45, 32, 0, Math.PI * 2); g.stroke();
+      g.beginPath(); g.moveTo(26, 23); g.lineTo(70, 67); g.stroke();
+      g.fillStyle = '#13212d'; g.font = '800 13px system-ui'; g.textAlign = 'center'; g.fillText('SMOKE-FREE', 48, 92);
+    });
+    framed(0.55, 0.55, noSmoke, 8.5, 1.45, 14.97, 'south');
+    const potMat = lam({ color: 0xc0623a }), leafMat = lam({ color: 0x3f8a4a, flatShading: true });
+    const plant = (x: number, z: number) => {
+      place(cyl(0.2, 0.15, 0.35, potMat, 8), x, 0.18, z);
+      const l = place(new THREE.Mesh(new THREE.IcosahedronGeometry(0.32, 0), leafMat), x, 0.6, z); l.scale.y = 1.3;
+    };
+    plant(2.45, 14.55); plant(18.55, 14.55); plant(18.55, 2.45);
+
+    // Members lounge: sofa, coffee table, rug, TV showing the footy.
+    const rug = tex(64, 48, (g, w, h) => { g.fillStyle = '#c9a36a'; g.fillRect(0, 0, w, h); g.strokeStyle = '#7a3b3b'; g.lineWidth = 4; g.strokeRect(5, 5, w - 10, h - 10); });
+    flat(2.2, 1.6, lam({ map: rug }), 17.6, 0.04, 12.6);
+    const sofa = lam({ color: 0x2f5d8c });
+    place(box(0.42, 0.42, 2.4, sofa), 18.79, 0.21, 12.6);
+    place(box(0.16, 0.75, 2.4, sofa), 18.92, 0.5, 12.6);
+    [11.45, 13.75].forEach((z) => place(box(0.45, 0.55, 0.16, sofa), 18.79, 0.3, z));
+    const footyTv = tex(128, 72, (g, w, h) => {
+      g.fillStyle = '#3f8f45'; g.fillRect(0, 0, w, h); g.fillStyle = '#4b9b50'; for (let x = 0; x < w; x += 16) g.fillRect(x, 0, 8, h);
+      g.strokeStyle = '#f4f1e6'; g.lineWidth = 2; g.beginPath(); g.ellipse(w / 2, h / 2, 54, 30, 0, 0, Math.PI * 2); g.stroke();
+      [[40, 30, '#d94a3d'], [70, 42, '#1f7a4c'], [86, 26, '#d94a3d'], [56, 50, '#1f7a4c']].forEach(([x, y, c]) => { g.fillStyle = c as string; g.fillRect(x as number, y as number, 4, 6); });
+      g.fillStyle = '#13212d'; g.fillRect(0, h - 12, w, 12); g.fillStyle = '#ffffff'; g.font = '700 9px system-ui'; g.fillText('ROVERS 6.4.40  ·  Q3', 6, h - 3);
+    });
+    framed(1.5, 0.85, footyTv, 16.5, 1.55, 14.97, 'south').material = lam({ map: footyTv, emissive: 0x223322, emissiveIntensity: 0.4 });
+
+    // Warm pendant lights over the bar, the boardroom table and the lounge.
+    const shade = lam({ color: 0x1f3a2b }), bulb = new THREE.MeshBasicMaterial({ color: 0xffe2a8 });
+    disposables.push(bulb);
+    [[9.5, tc(7)], [14.5, tc(7)], [6.5, tc(3)], [17.4, 12.6]].forEach(([x, z]) => {
+      place(cyl(0.01, 0.01, 0.3, darkWood, 4), x, 2.08, z);
+      place(cyl(0.08, 0.22, 0.14, shade, 10), x, 1.95, z);
+      place(new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), bulb), x, 1.86, z);
+      const light = new THREE.PointLight(0xffc77a, 3.2, 5, 1.4);
+      place(light, x, 1.75, z);
+    });
+
+    // Change rooms: benches, club jerseys on the lockers, first-aid cabinet.
+    [12.5, 15.5].forEach((x) => {
+      place(box(0.9, 0.1, 0.4, midWood), x, 0.42, 20.6);
+      [x - 0.35, x + 0.35].forEach((lx) => place(box(0.08, 0.4, 0.35, darkWood), lx, 0.2, 20.6));
+    });
+    const jersey = tex(32, 32, (g, w, h) => { g.fillStyle = '#1f7a4c'; g.fillRect(4, 4, 24, 26); for (let x = 4; x < 28; x += 8) { g.fillStyle = '#e0b23c'; g.fillRect(x, 4, 4, 26); } g.fillStyle = '#1f7a4c'; g.fillRect(0, 4, 4, 10); g.fillRect(28, 4, 4, 10); });
+    for (let c = 12; c <= 15; c++) panel(0.55, 0.6, jersey, tc(c), 1.05, 18.39, 'north');
+    framed(0.5, 0.5, tex(48, 48, (g, w, h) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); g.fillStyle = '#1f9a5a'; g.fillRect(19, 8, 10, 32); g.fillRect(8, 19, 32, 10); }), 11.97 + 0.06, 1.35, 19.5, 'west');
 
     // ---------- Senior oval ----------
     const ovalW = SENIOR_PITCH.w / T, ovalD = SENIOR_PITCH.h / T;
