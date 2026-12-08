@@ -168,7 +168,7 @@ export const NPCS: NPC[] = [
   },
   {
     id: 'npc_sam_grounds',
-    name: 'Daniel',
+    name: 'Alex',
     role: 'Groundskeeper & Smoke-Free Ranger',
     locationName: 'Spectator Pavilion & Boundary',
     zone: 'spectator',
