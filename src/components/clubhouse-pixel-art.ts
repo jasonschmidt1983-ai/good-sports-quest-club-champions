@@ -809,7 +809,7 @@ function drawPixelSprite(ctx: CanvasRenderingContext2D, centerX: number, feetY: 
   p(4, 23, 4, 1, '#b84335'); p(9, 23, 3, 1, '#b84335');
 }
 
-function drawNPC(ctx: CanvasRenderingContext2D, npc: NPC, nearbyNPC: NPC | null, completion: CompletionMap, time: number, index: number) {
+function drawNPC(ctx: CanvasRenderingContext2D, npc: NPC, nearbyNPC: NPC | null, completion: CompletionMap, time: number, index: number, isNext: boolean) {
   const nx = npc.x * TILE + TILE / 2;
   const feetY = npc.y * TILE + TILE / 2 + 14;
   const done = (completion[npc.id]?.total ?? 0) > 0 && (completion[npc.id]?.completed ?? 0) >= (completion[npc.id]?.total ?? 0);
@@ -837,6 +837,22 @@ function drawNPC(ctx: CanvasRenderingContext2D, npc: NPC, nearbyNPC: NPC | null,
     // Classic RPG quest marker: a small gold "!" tag. Quieter than a speech bubble on everyone.
     const mx = Math.round(nx - 6);
     const my = Math.round(feetY - 60 + bob);
+    if (isNext) {
+      // The suggested next person gets a bright halo round their marker. Steady when time is frozen (reduced motion).
+      ctx.save();
+      ctx.globalAlpha = 0.6 + 0.4 * Math.sin(time * 4);
+      rect(ctx, mx - 8, my - 8, 28, 32, '#fff3b0');
+      ctx.restore();
+      rect(ctx, mx - 4, my - 4, 20, 24, '#f59e0b');
+      // A small gold arrow above, pointing down at the marker.
+      const ay = my - 16 + Math.round(Math.sin(time * 4) * 2);
+      rect(ctx, mx - 2, ay - 1, 16, 4, C.ink);
+      rect(ctx, mx - 1, ay, 14, 2, '#f6c445');
+      rect(ctx, mx + 1, ay + 3, 10, 3, C.ink);
+      rect(ctx, mx + 2, ay + 3, 8, 1, '#f6c445');
+      rect(ctx, mx + 3, ay + 6, 6, 3, C.ink);
+      rect(ctx, mx + 4, ay + 6, 4, 1, '#f6c445');
+    }
     rect(ctx, mx - 1, my - 1, 14, 18, C.ink);
     rect(ctx, mx, my, 12, 16, '#f6c445');
     rect(ctx, mx + 5, my + 3, 3, 7, C.ink);
@@ -928,7 +944,7 @@ function drawAmbientLighting(ctx: CanvasRenderingContext2D, time: number) {
   ctx.restore();
 }
 
-export function drawClubMap(ctx: CanvasRenderingContext2D, player: PlayerPosition, nearbyNPC: NPC | null, completion: CompletionMap, time: number) {
+export function drawClubMap(ctx: CanvasRenderingContext2D, player: PlayerPosition, nearbyNPC: NPC | null, completion: CompletionMap, time: number, nextId?: string) {
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, W, H);
   drawGrass(ctx);
@@ -956,7 +972,7 @@ export function drawClubMap(ctx: CanvasRenderingContext2D, player: PlayerPositio
   const entities = [
     ...TREE_PLACEMENTS.map((tree) => ({ y: tree.y + 42 * tree.scale, draw: () => drawTree(ctx, tree, time) })),
     ...BUSH_PLACEMENTS.map((bush) => ({ y: bush.y + 20, draw: () => drawBush(ctx, bush, time) })),
-    ...NPCS.map((npc, index) => ({ y: npc.y * TILE + TILE / 2 + 14, draw: () => drawNPC(ctx, npc, nearbyNPC, completion, time, index) })),
+    ...NPCS.map((npc, index) => ({ y: npc.y * TILE + TILE / 2 + 14, draw: () => drawNPC(ctx, npc, nearbyNPC, completion, time, index, npc.id === nextId) })),
     { y: player.y * TILE + TILE / 2 + 14, draw: () => drawPlayer(ctx, player, nearbyNPC, time) },
   ].sort((a, b) => a.y - b.y);
   entities.forEach((entity) => entity.draw());

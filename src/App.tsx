@@ -237,7 +237,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
       {/* 1. TOP BAR CONTRACT: Brand — 4-5 Nav Links — 1 Primary Action */}
-      <header className="flex items-center justify-between gap-8 px-6 py-3.5 bg-slate-900/95 border-b border-slate-800 sticky top-0 z-40 backdrop-blur-md">
+      <header className="flex items-center justify-between gap-3 px-4 sm:gap-8 sm:px-6 py-3.5 bg-slate-900/95 border-b border-slate-800 sticky top-0 z-40 backdrop-blur-md">
         {/* Zone 1: Single text element wordmark */}
         <div className="flex items-center gap-2.5 shrink-0">
           <div className="w-8 h-8 rounded-lg bg-emerald-500 text-slate-950 flex items-center justify-center font-black text-sm shadow">
