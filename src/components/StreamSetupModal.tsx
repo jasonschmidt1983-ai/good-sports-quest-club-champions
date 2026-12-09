@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { useDialogKeys } from './useDialogKeys';
+import { KeyHint } from './KeyHint';
 import { ClubProfile, ClubStream } from '../types/game';
 import { sounds } from '../utils/audio';
 import { X, ShieldCheck, Check, Sparkles } from 'lucide-react';
@@ -21,6 +23,9 @@ export const StreamSetupModal: React.FC<StreamSetupModalProps> = ({
   const [sellsAlcohol, setSellsAlcohol] = useState<boolean>(currentProfile.sellsAlcohol);
   const [isAlcoholFreeEvents, setIsAlcoholFreeEvents] = useState<boolean>(!currentProfile.consumesAlcohol);
   const [hasJuniors, setHasJuniors] = useState<boolean>(currentProfile.hasJuniors);
+
+  const boxRef = useRef<HTMLDivElement>(null);
+  useDialogKeys(boxRef, onClose);
 
   // Compute calculated stream
   const calculateStream = (sells: boolean, alcFree: boolean, juniors: boolean): ClubStream => {
@@ -92,7 +97,7 @@ export const StreamSetupModal: React.FC<StreamSetupModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/80 backdrop-blur-sm">
-      <div className="w-full max-w-2xl bg-slate-900 border-2 border-slate-700 rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden">
+      <div ref={boxRef} role="dialog" aria-modal="true" aria-labelledby="stream-title" tabIndex={-1} className="w-full max-w-2xl bg-slate-900 border-2 border-slate-700 rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden outline-none">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 bg-slate-800 border-b border-slate-700">
           <div className="flex items-center gap-3">
@@ -100,14 +105,17 @@ export const StreamSetupModal: React.FC<StreamSetupModalProps> = ({
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-white">Club Stream & Settings</h3>
+              <h3 id="stream-title" className="text-base font-bold text-white">Club Stream & Settings</h3>
               <p className="text-xs text-slate-400">
                 Official Good Sports 3-Question Stream Classification
               </p>
+              <div className="hidden sm:block mt-1"><KeyHint /></div>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Close settings"
             className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-700 rounded-lg transition-colors"
           >
             <X className="w-5 h-5" />

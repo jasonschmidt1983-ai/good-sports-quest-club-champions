@@ -1,4 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { useDialogKeys } from './useDialogKeys';
+import { KeyHint } from './KeyHint';
 import { NPC, QuestionnaireItem, AnswerStatus } from '../types/game';
 import { sounds } from '../utils/audio';
 import {
@@ -81,6 +83,15 @@ export const DialogueBox: React.FC<DialogueBoxProps> = ({
     }
   };
 
+  // Enter or Space on the card: finish the line, then move to the answers.
+  const cardRef = useRef<HTMLDivElement>(null);
+  useDialogKeys(cardRef, onClose, {
+    onContinue: () => {
+      if (isTyping) handleFastForward();
+      else cardRef.current?.querySelector<HTMLElement>('[data-answer]')?.focus();
+    },
+  });
+
   const handleSelectAnswer = (status: AnswerStatus) => {
     if (!currentQ) return;
 
@@ -106,11 +117,11 @@ export const DialogueBox: React.FC<DialogueBoxProps> = ({
   if (!currentQ) {
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
-        <div className="w-full max-w-lg bg-slate-900 border-2 border-emerald-500 rounded-2xl p-6 text-center text-white shadow-2xl">
+        <div ref={cardRef} role="dialog" aria-modal="true" aria-labelledby="dialogue-title" tabIndex={-1} className="w-full max-w-lg bg-slate-900 border-2 border-emerald-500 rounded-2xl p-6 text-center text-white shadow-2xl">
           <div className="w-16 h-16 mx-auto mb-3 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-3xl">
             <Trophy className="w-8 h-8" aria-hidden="true" />
           </div>
-          <h3 className="text-xl font-bold mb-2">{npc.name} is all set!</h3>
+          <h3 id="dialogue-title" className="text-xl font-bold mb-2">{npc.name} is all set!</h3>
           <p className="text-sm text-slate-300 mb-6">
             All questions for the {npc.role} station in {npc.locationName} have been reviewed!
           </p>
@@ -120,6 +131,7 @@ export const DialogueBox: React.FC<DialogueBoxProps> = ({
           >
             Return to Club Grounds
           </button>
+          <div className="mt-3 flex justify-center"><KeyHint go="go back" /></div>
         </div>
       </div>
     );
@@ -135,8 +147,14 @@ export const DialogueBox: React.FC<DialogueBoxProps> = ({
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-2 sm:p-4 bg-slate-950/75 backdrop-blur-sm transition-all"
     >
       <div
+        ref={cardRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="dialogue-title"
+        tabIndex={-1}
+        data-autofocus
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-3xl bg-slate-900 border-2 border-slate-700 sm:rounded-2xl rounded-t-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+        className="w-full max-w-3xl outline-none focus-visible:ring-2 focus-visible:ring-amber-400 bg-slate-900 border-2 border-slate-700 sm:rounded-2xl rounded-t-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
       >
         {/* Top RPG Header Bar */}
         <div className="flex items-center justify-between px-4 py-3 bg-slate-800 border-b border-slate-700">
@@ -150,7 +168,7 @@ export const DialogueBox: React.FC<DialogueBoxProps> = ({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="font-bold text-white text-base tracking-wide">{npc.name}</span>
+                <span id="dialogue-title" className="font-bold text-white text-base tracking-wide">{npc.name}</span>
                 <span className="text-xs text-slate-400">· {npc.role}</span>
               </div>
               <p className="text-xs text-emerald-400 flex items-center gap-1">
@@ -193,6 +211,7 @@ export const DialogueBox: React.FC<DialogueBoxProps> = ({
               onClick={onClose}
               className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700 transition-colors"
               title="Close Dialog"
+              aria-label={`Close, back to the grounds`}
             >
               <X className="w-5 h-5" />
             </button>
@@ -325,6 +344,7 @@ export const DialogueBox: React.FC<DialogueBoxProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {/* YES Option */}
                 <button
+                  data-answer
                   onClick={() => handleSelectAnswer('yes')}
                   className={`flex items-start gap-3 p-3.5 rounded-xl border text-left transition-all ${
                     currentAnswer === 'yes'
@@ -478,6 +498,8 @@ export const DialogueBox: React.FC<DialogueBoxProps> = ({
             </div>
           )}
         </div>
+
+        <div className="px-4 py-1.5 bg-slate-900 border-t border-slate-800"><KeyHint go="go on" /></div>
 
         {/* Footer Navigation Bar */}
         <div className="px-4 py-3 bg-slate-800 border-t border-slate-700 flex items-center justify-between text-xs text-slate-400">

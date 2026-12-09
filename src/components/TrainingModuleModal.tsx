@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { TrainingModule } from '../types/game';
 import { sounds } from '../utils/audio';
-import confetti from 'canvas-confetti';
+import { useDialogKeys } from './useDialogKeys';
+import { KeyHint } from './KeyHint';
 import {
   X,
   Award,
@@ -62,13 +63,12 @@ export const TrainingModuleModal: React.FC<TrainingModuleModalProps> = ({
   const [transportChoices, setTransportChoices] = useState<{ food?: string; drink?: string; ride?: string }>({});
   const [transportCompleted, setTransportCompleted] = useState<boolean>(false);
 
+  const boxRef = useRef<HTMLDivElement>(null);
+  useDialogKeys(boxRef, onClose);
+
   const handleTriggerBadge = (modId: string) => {
+    // The confetti waits for the grounds, where the badge pops up over the teammate who gave it.
     sounds.playBadgeFanfare();
-    confetti({
-      particleCount: 75,
-      spread: 70,
-      origin: { y: 0.6 },
-    });
     onEarnBadge(modId);
   };
 
@@ -105,7 +105,7 @@ export const TrainingModuleModal: React.FC<TrainingModuleModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/80 backdrop-blur-sm">
-      <div className="w-full max-w-4xl bg-slate-900 border-2 border-slate-700 rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden">
+      <div ref={boxRef} role="dialog" aria-modal="true" aria-labelledby="training-title" tabIndex={-1} className="w-full max-w-4xl bg-slate-900 border-2 border-slate-700 rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden outline-none">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 bg-slate-800 border-b border-slate-700">
           <div className="flex items-center gap-3">
@@ -113,16 +113,18 @@ export const TrainingModuleModal: React.FC<TrainingModuleModalProps> = ({
               <Award className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-white tracking-wide">
+              <h3 id="training-title" className="text-base font-bold text-white tracking-wide">
                 Good Sports Training Academy & Badges
               </h3>
               <p className="text-xs text-slate-400">
                 Practice real-world harm reduction scenarios and collect club honor badges!
               </p>
+              <div className="hidden sm:block mt-1"><KeyHint /></div>
             </div>
           </div>
           <button
             onClick={onClose}
+            aria-label="Close training"
             className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-700 rounded-lg transition-colors"
           >
             <X className="w-5 h-5" />

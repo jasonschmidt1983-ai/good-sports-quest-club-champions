@@ -63,7 +63,7 @@
 .scene3d--loading { display: grid; place-items: center; color: #10202c; font-weight: 700; }
 .scene3d-tags { position: absolute; inset: 0; pointer-events: none; }
 .scene3d-tag {
-  position: absolute; transform: translate(-50%, 0);
+  position: absolute; transform: translate(-50%, 4px);
   background: #111b22; color: #fff; border: 2px solid #c99a3e; border-radius: 6px;
   padding: 1px 8px; font: 700 13px/1.4 system-ui, sans-serif; white-space: nowrap;
 }
@@ -112,4 +112,14 @@
   .thumb-pad button:focus-visible, .thumb-talk:focus-visible { outline: 3px solid #f6c445; outline-offset: 2px; }
   .prompt--top { top: 10px !important; bottom: auto !important; }
   .scene3d { aspect-ratio: 3 / 4; }
+}
+
+/* A just-earned badge pops in. Reduced motion: it simply appears. */
+@keyframes badge-pop-in {
+  from { transform: scale(0.85); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+.badge-pop { animation: badge-pop-in 260ms cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+@media (prefers-reduced-motion: reduce) {
+  .badge-pop { animation: none; }
 }

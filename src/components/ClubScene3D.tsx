@@ -15,6 +15,7 @@ export interface ClubScene3DProps {
   player: PlayerPosition;
   nearbyNPC: NPC | null;
   npcCompletionMap: Record<string, { total: number; completed: number }>;
+  badgeNpcId?: string | null; // the teammate holding up a badge you just earned
   collision: number[][];
   quarter: number; // 0 = camera south of the player, 1 = east, 2 = north, 3 = west
   zoom: number;
@@ -682,6 +683,14 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
       g.fillText(done ? '✓' : '!', 32, 35);
     });
     const MARK = markTex(false), DONE = markTex(true);
+    const MEDAL = tex(64, 64, (g) => {
+      g.fillStyle = '#1b2530'; g.fillRect(14, 0, 16, 26); g.fillRect(34, 0, 16, 26);
+      g.fillStyle = '#2563eb'; g.fillRect(17, 0, 10, 24); g.fillStyle = '#dc2626'; g.fillRect(37, 0, 10, 24);
+      g.fillStyle = '#1b2530'; g.beginPath(); g.arc(32, 40, 23, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#f6c445'; g.beginPath(); g.arc(32, 40, 19, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#1b2530'; g.font = '900 26px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('★', 32, 42);
+    });
     const npcs = NPCS.map((n, i) => {
       const mesh = place(person(n.spriteColor, LOOKS[n.id], { skin: SKIN[i % SKIN.length] }), tc(n.x), 0, tc(n.y));
       mesh.rotation.y = FACE[n.direction];
@@ -867,7 +876,8 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
     const placeTags = () => {
       const w = host.clientWidth, h = host.clientHeight, { wide } = latest.current;
       npcs.forEach(({ mesh, tag }) => {
-        v.copy(mesh.position); v.y += 2.55; v.project(camera);
+        // Name tags sit at the feet, like the 2D map's name plates, so the marker or medal overhead stays visible.
+        v.copy(mesh.position); v.project(camera);
         const dist = camera.position.distanceTo(mesh.position);
         const show = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && (wide || dist < 16);
         tag.style.display = show ? '' : 'none';
@@ -978,10 +988,12 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
       npcs.forEach((n) => {
         const c = p.npcCompletionMap[n.npc.id];
         const done = (c?.total ?? 0) > 0 && (c?.completed ?? 0) >= (c?.total ?? 0);
-        const map = done ? DONE : MARK;
+        const medal = p.badgeNpcId === n.npc.id;
+        const map = medal ? MEDAL : done ? DONE : MARK;
         if (n.marker.material.map !== map) { n.marker.material.map = map; n.marker.material.needsUpdate = true; }
+        n.marker.scale.setScalar(medal ? 0.85 : 0.5);
         n.tag.classList.toggle('scene3d-tag--done', done);
-        n.marker.position.y = 2.05 + (reduceMotion ? 0 : Math.sin(t * 3 + n.phase) * 0.06);
+        n.marker.position.y = (medal ? 2.3 : 2.05) + (reduceMotion ? 0 : Math.sin(t * 3 + n.phase) * 0.06);
         // Turn to face you while you're next to them.
         n.mesh.rotation.y = p.nearbyNPC?.id === n.npc.id ? Math.atan2(you.position.x - n.mesh.position.x, you.position.z - n.mesh.position.z) : n.baseYaw;
         animate(n.mesh as Person, false, t, n.phase);
