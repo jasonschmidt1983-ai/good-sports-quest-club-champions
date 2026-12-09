@@ -809,7 +809,33 @@ function drawPixelSprite(ctx: CanvasRenderingContext2D, centerX: number, feetY: 
   p(4, 23, 4, 1, '#b84335'); p(9, 23, 3, 1, '#b84335');
 }
 
-function drawNPC(ctx: CanvasRenderingContext2D, npc: NPC, nearbyNPC: NPC | null, completion: CompletionMap, time: number, index: number, isNext: boolean) {
+// A just-earned badge: a gold medal on a ribbon, held up over the teammate who gave it.
+function drawBadgeMedal(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  ctx.save();
+  // Drawn at 1.5x so it reads clearly over the crowd.
+  ctx.translate(Math.round(x), y + 6);
+  ctx.scale(1.5, 1.5);
+  ctx.translate(-Math.round(x), -(y + 6));
+  const cx = Math.round(x);
+  rect(ctx, cx - 9, y - 18, 7, 14, C.ink);
+  rect(ctx, cx + 2, y - 18, 7, 14, C.ink);
+  rect(ctx, cx - 8, y - 17, 5, 12, '#2563eb');
+  rect(ctx, cx + 3, y - 17, 5, 12, '#dc2626');
+  ctx.save();
+  ctx.fillStyle = C.ink;
+  ctx.beginPath(); ctx.arc(cx, y + 6, 13, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#f6c445';
+  ctx.beginPath(); ctx.arc(cx, y + 6, 11, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fde68a';
+  ctx.beginPath(); ctx.arc(cx - 3, y + 2, 4, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = C.ink;
+  ctx.font = '900 13px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('★', cx, y + 7);
+  ctx.restore();
+  ctx.restore();
+}
+
+function drawNPC(ctx: CanvasRenderingContext2D, npc: NPC, nearbyNPC: NPC | null, completion: CompletionMap, time: number, index: number, isNext: boolean, hasBadge: boolean) {
   const nx = npc.x * TILE + TILE / 2;
   const feetY = npc.y * TILE + TILE / 2 + 14;
   const done = (completion[npc.id]?.total ?? 0) > 0 && (completion[npc.id]?.completed ?? 0) >= (completion[npc.id]?.total ?? 0);
@@ -829,7 +855,9 @@ function drawNPC(ctx: CanvasRenderingContext2D, npc: NPC, nearbyNPC: NPC | null,
     look: LOOKS[npc.id],
     ...(LOOKS[npc.id]?.hair ? { hair: LOOKS[npc.id].hair } : {}),
   });
-  if (done) {
+  if (hasBadge) {
+    drawBadgeMedal(ctx, nx, feetY - 72 + Math.round(Math.sin(time * 3) * 2));
+  } else if (done) {
     drawPixelBubble(ctx, nx, feetY - 55, '✓', '#4aa86a');
   } else if (isNearby) {
     drawPixelBubble(ctx, nx, feetY - 59 + Math.sin(time * 3) * 2, '!', '#ef6a48');
@@ -944,7 +972,7 @@ function drawAmbientLighting(ctx: CanvasRenderingContext2D, time: number) {
   ctx.restore();
 }
 
-export function drawClubMap(ctx: CanvasRenderingContext2D, player: PlayerPosition, nearbyNPC: NPC | null, completion: CompletionMap, time: number, nextId?: string) {
+export function drawClubMap(ctx: CanvasRenderingContext2D, player: PlayerPosition, nearbyNPC: NPC | null, completion: CompletionMap, time: number, nextId?: string, badgeId?: string | null) {
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, W, H);
   drawGrass(ctx);
@@ -972,7 +1000,7 @@ export function drawClubMap(ctx: CanvasRenderingContext2D, player: PlayerPositio
   const entities = [
     ...TREE_PLACEMENTS.map((tree) => ({ y: tree.y + 42 * tree.scale, draw: () => drawTree(ctx, tree, time) })),
     ...BUSH_PLACEMENTS.map((bush) => ({ y: bush.y + 20, draw: () => drawBush(ctx, bush, time) })),
-    ...NPCS.map((npc, index) => ({ y: npc.y * TILE + TILE / 2 + 14, draw: () => drawNPC(ctx, npc, nearbyNPC, completion, time, index, npc.id === nextId) })),
+    ...NPCS.map((npc, index) => ({ y: npc.y * TILE + TILE / 2 + 14, draw: () => drawNPC(ctx, npc, nearbyNPC, completion, time, index, npc.id === nextId, npc.id === badgeId) })),
     { y: player.y * TILE + TILE / 2 + 14, draw: () => drawPlayer(ctx, player, nearbyNPC, time) },
   ].sort((a, b) => a.y - b.y);
   entities.forEach((entity) => entity.draw());

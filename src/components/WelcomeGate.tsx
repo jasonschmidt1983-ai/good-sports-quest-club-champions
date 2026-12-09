@@ -1,5 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { NPCS } from '../data/goodSportsQuestions';
+import { GOOD_SPORTS_QUESTIONS, NPCS, TRAINING_MODULES } from '../data/goodSportsQuestions';
+import { Award } from 'lucide-react';
+import { BADGE_ICONS } from './BadgePopup';
+import { KeyHint } from './KeyHint';
 import { sounds } from '../utils/audio';
 import { NextStep } from './next-step';
 
@@ -17,10 +20,23 @@ const host = NPCS.find((n) => n.id === 'npc_sam_grounds');
 interface WelcomeGateProps {
   nextStep: NextStep | null;
   onClose: () => void;
+  onOpenList: () => void;
 }
 
-// Three short speech cards at the club gate. Enter or Space goes on, Escape skips. Shown once, then remembered.
-export function WelcomeGate({ nextStep, onClose }: WelcomeGateProps) {
+// Real game content, so players see the work before they're asked to do it:
+// one question, one action plan item and one badge, from whoever they'll meet first.
+function samplesFor(nextStep: NextStep | null) {
+  const npcId = nextStep?.npc.id ?? 'npc_bar_brodie';
+  const question = GOOD_SPORTS_QUESTIONS.find((q) => q.npcId === npcId && q.actionItems.length) ?? GOOD_SPORTS_QUESTIONS[0];
+  const giver = NPCS.find((n) => n.id === npcId);
+  const badge = TRAINING_MODULES.find((m) => m.id === giver?.unlockedModuleId) ?? TRAINING_MODULES[0];
+  return { question: question.prompt, action: question.actionItems[0], badge };
+}
+
+// Four short speech cards at the club gate. Enter or Space goes on, Escape skips. Shown once, then remembered.
+export function WelcomeGate({ nextStep, onClose, onOpenList }: WelcomeGateProps) {
+  const samples = samplesFor(nextStep);
+  const BadgeIcon = BADGE_ICONS[samples.badge.badgeIcon] ?? Award;
   const [card, setCard] = useState(0);
   const boxRef = useRef<HTMLDivElement>(null);
   const primaryRef = useRef<HTMLButtonElement>(null);
@@ -31,8 +47,14 @@ export function WelcomeGate({ nextStep, onClose }: WelcomeGateProps) {
       text: `I'm ${host?.name ?? 'Alex'}, the groundskeeper. Your club is working towards Good Sports accreditation. Walk the grounds, chat with the team, answer their questions and earn six training badges.`,
     },
     {
+      title: "What you'll do",
+      text: 'Each teammate asks about how your club runs. Answer honestly: anything not done yet becomes an action plan item. Pass a drill and you earn a badge. Here is one of each:',
+      samples: true,
+    },
+    {
       title: 'Getting around',
-      text: "Walk with the arrow keys or W A S D. On a phone, tap the map or use the thumb pad. Stand next to someone and press Space, or tap Talk. Rather not walk? Tap any teammate in the list under the map.",
+      text: "Walk with the arrow keys or W A S D. On a phone, tap the map or use the thumb pad. Stand next to someone and press Space, or tap Talk. Rather not walk? Use the Team list: it reaches everyone and everything.",
+      list: true,
     },
     nextStep
       ? {
@@ -80,7 +102,7 @@ export function WelcomeGate({ nextStep, onClose }: WelcomeGateProps) {
         aria-modal="true"
         aria-labelledby="welcome-title"
         aria-describedby="welcome-text"
-        className="w-full max-w-md bg-slate-900 border-2 border-amber-400 rounded-2xl p-5 shadow-2xl space-y-4"
+        className="w-full max-w-md sm:max-w-xl max-h-[92vh] overflow-y-auto bg-slate-900 border-2 border-amber-400 rounded-2xl p-5 shadow-2xl space-y-4"
       >
         <div className="flex items-center justify-between">
           <p className="text-sm text-slate-300">Card {card + 1} of {cards.length}</p>
@@ -95,6 +117,28 @@ export function WelcomeGate({ nextStep, onClose }: WelcomeGateProps) {
           <h2 id="welcome-title" className="text-lg font-bold mb-1.5">{cards[card].title}</h2>
           <p id="welcome-text" className="text-base leading-relaxed">{cards[card].text}</p>
         </div>
+
+        {'samples' in cards[card] && (
+          <ul className="grid gap-2 sm:grid-cols-3" aria-label="Examples from the game">
+            <li className="bg-slate-800 border border-slate-700 rounded-lg p-3">
+              <p className="text-xs font-bold uppercase tracking-wider text-sky-300 mb-1">A question</p>
+              <p className="text-sm text-slate-100">{samples.question}</p>
+            </li>
+            <li className="bg-slate-800 border border-slate-700 rounded-lg p-3">
+              <p className="text-xs font-bold uppercase tracking-wider text-emerald-300 mb-1">An action item</p>
+              <p className="text-sm text-slate-100">{samples.action}</p>
+            </li>
+            <li className="bg-slate-800 border border-slate-700 rounded-lg p-3">
+              <p className="text-xs font-bold uppercase tracking-wider text-amber-300 mb-1">A badge</p>
+              <p className="flex items-center gap-2 text-sm text-slate-100">
+                <span className="w-8 h-8 shrink-0 rounded-full flex items-center justify-center bg-amber-400 text-slate-950 border-2 border-slate-950" aria-hidden="true">
+                  <BadgeIcon className="w-4 h-4" />
+                </span>
+                {samples.badge.badgeName}
+              </p>
+            </li>
+          </ul>
+        )}
 
         <div className="flex items-center gap-2.5">
           <div
@@ -120,6 +164,15 @@ export function WelcomeGate({ nextStep, onClose }: WelcomeGateProps) {
           >
             {last ? "Let's go" : 'Next'}
           </button>
+          {'list' in cards[card] && (
+            <button
+              type="button"
+              onClick={() => { markSeen(); onOpenList(); }}
+              className="min-h-11 px-4 text-base font-semibold text-emerald-200 border border-emerald-600 hover:bg-emerald-900/40 rounded-lg"
+            >
+              Use the Team list
+            </button>
+          )}
           {!last && (
             <button
               type="button"
@@ -130,9 +183,7 @@ export function WelcomeGate({ nextStep, onClose }: WelcomeGateProps) {
             </button>
           )}
         </div>
-        <p className="text-sm text-slate-400">
-          Press <kbd className="px-1.5 py-0.5 bg-slate-800 border border-slate-600 rounded text-amber-300 font-mono text-xs">Enter</kbd> to go on, <kbd className="px-1.5 py-0.5 bg-slate-800 border border-slate-600 rounded text-amber-300 font-mono text-xs">Esc</kbd> to skip.
-        </p>
+        <KeyHint go="go on" close="skip" />
       </div>
     </div>
   );

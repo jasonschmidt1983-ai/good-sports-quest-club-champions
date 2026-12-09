@@ -6,7 +6,7 @@ import { drawClubMap } from './clubhouse-pixel-art';
 import { findNextStep } from './next-step';
 import { WelcomeGate, welcomeSeen } from './WelcomeGate';
 import { GRANDSTAND, MAP_COLS, MAP_HEIGHT, MAP_ROWS, MAP_WIDTH, SENIOR_FENCE, TILE_SIZE } from './club-map-geometry';
-import { MessageSquare, Compass, Flag, BookOpen, Volume2, VolumeX, HelpCircle, Award, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, RotateCcw, RotateCw, ZoomIn, ZoomOut } from 'lucide-react';
+import { MessageSquare, Compass, Flag, BookOpen, Volume2, VolumeX, List, Award, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, RotateCcw, RotateCw, ZoomIn, ZoomOut } from 'lucide-react';
 
 // The 3D view loads only when someone switches to it, so the 2D game stays light.
 const ClubScene3D = lazy(() => import('./ClubScene3D'));
@@ -25,8 +25,11 @@ interface ClubMapCanvasProps {
   answeredQuestionIds: Record<string, string>;
   activeStreamQuestions: string[];
   npcCompletionMap: Record<string, { total: number; completed: number }>;
-  onOpenHub: () => void;
+  onOpenList: () => void; // the Team list under the map: play without walking
   onOpenTraining: () => void;
+  badgesEarned: number;
+  badgesTotal: number;
+  badgeNpcId?: string | null; // teammate holding up a badge you just earned
   isMuted: boolean;
   onToggleMute: () => void;
 }
@@ -121,8 +124,11 @@ const COLLISION_GRID = createCollisionMap();
 export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
   onInteractNPC,
   npcCompletionMap,
-  onOpenHub,
+  onOpenList,
   onOpenTraining,
+  badgesEarned,
+  badgesTotal,
+  badgeNpcId,
   isMuted,
   onToggleMute,
 }) => {
@@ -370,10 +376,13 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
           e.preventDefault();
           move('right');
           break;
-        case 'e':
-        case 'E':
         case ' ':
         case 'Enter':
+          // A focused button or link gets its own Enter and Space, so every control works by keyboard.
+          if ((e.target as HTMLElement).closest('button, a, [role="button"], summary')) break;
+        // falls through
+        case 'e':
+        case 'E':
           e.preventDefault();
           if (nearbyNPC) {
             sounds.playSelectSound();
@@ -432,7 +441,7 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     const render = (timestamp: number) => {
       ctx.setTransform(RENDER_SCALE, 0, 0, RENDER_SCALE, 0, 0);
-      drawClubMap(ctx, player, nearbyNPC, npcCompletionMap, reduceMotion ? 0 : timestamp / 1000, nextStep?.npc.id);
+      drawClubMap(ctx, player, nearbyNPC, npcCompletionMap, reduceMotion ? 0 : timestamp / 1000, nextStep?.npc.id, badgeNpcId);
       animationFrameRef.current = requestAnimationFrame(render);
     };
 
@@ -440,7 +449,7 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
     return () => {
       if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
     };
-  }, [player, nearbyNPC, npcCompletionMap, view, nextStep]);
+  }, [player, nearbyNPC, npcCompletionMap, view, nextStep, badgeNpcId]);
 
   return (
     <div className="relative flex flex-col items-center select-none">
@@ -478,18 +487,19 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
 
           <button
             onClick={onOpenTraining}
+            aria-label={`Drills and badges: ${badgesEarned} of ${badgesTotal} earned`}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-300 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 rounded-lg transition-colors"
           >
-            <Award className="w-3.5 h-3.5" />
-            <span>Training Modules</span>
+            <Award className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Badges <span className="font-mono">{badgesEarned}/{badgesTotal}</span></span>
           </button>
 
           <button
-            onClick={onOpenHub}
+            onClick={onOpenList}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-600 rounded-lg transition-colors shadow-sm"
           >
-            <HelpCircle className="w-3.5 h-3.5" />
-            <span>Club-Dex Hub</span>
+            <List className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Team list</span>
           </button>
         </div>
       </div>
@@ -536,6 +546,7 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
               player={player}
               nearbyNPC={nearbyNPC}
               npcCompletionMap={npcCompletionMap}
+              badgeNpcId={badgeNpcId}
               collision={COLLISION_GRID}
               quarter={quarter}
               zoom={zoom}
@@ -676,7 +687,7 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
         <span aria-hidden="true">·</span>
         <span>Click or tap anywhere on the map to walk there</span>
       </div>
-      {showWelcome && <WelcomeGate nextStep={nextStep} onClose={() => setShowWelcome(false)} />}
+      {showWelcome && <WelcomeGate nextStep={nextStep} onClose={() => setShowWelcome(false)} onOpenList={() => { setShowWelcome(false); onOpenList(); }} />}
     </div>
   );
 };

@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { useDialogKeys } from './useDialogKeys';
+import { KeyHint } from './KeyHint';
 import { ClubProfile, QuestionnaireItem } from '../types/game';
 import { sounds } from '../utils/audio';
 import confetti from 'canvas-confetti';
@@ -39,7 +41,7 @@ export const PolicyDocumentModal: React.FC<PolicyDocumentModalProps> = ({
     if (!signeeName.trim() || !signeeRole.trim()) return;
 
     sounds.playTriumphFanfare();
-    confetti({
+    if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) confetti({
       particleCount: 120,
       spread: 90,
       origin: { y: 0.5 },
@@ -49,13 +51,16 @@ export const PolicyDocumentModal: React.FC<PolicyDocumentModalProps> = ({
     setIsSigning(false);
   };
 
+  const boxRef = useRef<HTMLDivElement>(null);
+  useDialogKeys(boxRef, onClose);
+
   const handlePrint = () => {
     window.print();
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/80 backdrop-blur-sm">
-      <div className="w-full max-w-4xl bg-slate-900 border-2 border-slate-700 rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden">
+      <div ref={boxRef} role="dialog" aria-modal="true" aria-labelledby="policy-title" tabIndex={-1} className="w-full max-w-4xl bg-slate-900 border-2 border-slate-700 rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden outline-none">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-3.5 bg-slate-800 border-b border-slate-700">
           <div className="flex items-center gap-3">
@@ -67,12 +72,13 @@ export const PolicyDocumentModal: React.FC<PolicyDocumentModalProps> = ({
               <Award className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-white">
+              <h3 id="policy-title" className="text-base font-bold text-white">
                 Official {policyType} Good Sports Policy Document
               </h3>
               <p className="text-xs text-slate-300">
                 {clubProfile.name} · Stream {clubProfile.stream}
               </p>
+              <div className="hidden sm:block mt-1"><KeyHint /></div>
             </div>
           </div>
 
@@ -86,6 +92,7 @@ export const PolicyDocumentModal: React.FC<PolicyDocumentModalProps> = ({
             </button>
             <button
               onClick={onClose}
+              aria-label="Close policy"
               className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-700 rounded-lg transition-colors"
             >
               <X className="w-5 h-5" />

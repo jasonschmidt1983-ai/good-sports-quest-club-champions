@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   ClubProfile,
   QuestionnaireItem,
@@ -20,6 +20,8 @@ import { PolicyDocumentModal } from './components/PolicyDocumentModal';
 import { ActionPlanView } from './components/ActionPlanView';
 import { QuestionnaireTracker } from './components/QuestionnaireTracker';
 import { StreamSetupModal } from './components/StreamSetupModal';
+import { BadgePopup } from './components/BadgePopup';
+import { findNextStep } from './components/next-step';
 import {
   ShieldCheck,
   Award,
@@ -197,8 +199,46 @@ export default function App() {
     }
   };
 
+  // Badges earned in a drill wait until the drill closes, then pop up over the teammate who gave them.
+  const pendingBadges = useRef<string[]>([]);
+  const lastTalkedTo = useRef<string | null>(null);
+  const [badgePop, setBadgePop] = useState<{ moduleId: string; npcId?: string } | null>(null);
+  const [medalNpcId, setMedalNpcId] = useState<string | null>(null);
+  useEffect(() => {
+    if (activeNPC) lastTalkedTo.current = activeNPC.id;
+  }, [activeNPC]);
+  const showNextBadge = () => {
+    const id = pendingBadges.current.shift();
+    if (!id) return;
+    const giver =
+      NPCS.find((n) => n.unlockedModuleId === id && n.id === lastTalkedTo.current) ??
+      NPCS.find((n) => n.unlockedModuleId === id);
+    setBadgePop({ moduleId: id, npcId: giver?.id });
+    setMedalNpcId(giver?.id ?? null);
+  };
+  // The medal stays up on the grounds for a few seconds after the card closes.
+  useEffect(() => {
+    if (badgePop || !medalNpcId) return;
+    const t = window.setTimeout(() => setMedalNpcId(null), 8000);
+    return () => window.clearTimeout(t);
+  }, [badgePop, medalNpcId]);
+
+  // The plain list route: everything the map reaches, without walking.
+  const teamListRef = useRef<HTMLHeadingElement>(null);
+  const openTeamList = () => {
+    setActiveView('walk');
+    window.setTimeout(() => {
+      teamListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      teamListRef.current?.focus({ preventScroll: true });
+    }, 0);
+  };
+  const nextStepNpcId = useMemo(() => findNextStep(npcCompletionMap)?.npc.id, [npcCompletionMap]);
+
   // Handler for earning training badge
   const handleEarnBadge = (moduleId: string) => {
+    // One celebration per badge: replaying a passed drill doesn't pop it up again.
+    if (trainingModules.some((m) => m.id === moduleId && m.badgeEarned) || pendingBadges.current.includes(moduleId)) return;
+    pendingBadges.current.push(moduleId);
     setTrainingModules((prev) =>
       prev.map((m) => (m.id === moduleId ? { ...m, badgeEarned: true } : m))
     );
@@ -489,23 +529,56 @@ export default function App() {
               answeredQuestionIds={answers}
               activeStreamQuestions={streamQuestionIds}
               npcCompletionMap={npcCompletionMap}
-              onOpenHub={() => setActiveView('questions')}
+              onOpenList={openTeamList}
               onOpenTraining={() => {
                 setShowTrainingModal(true);
               }}
+              badgesEarned={badgesEarnedCount}
+              badgesTotal={trainingModules.length}
+              badgeNpcId={medalNpcId}
               isMuted={isMuted}
               onToggleMute={() => setIsMuted(sounds.toggleMute())}
             />
 
-            {/* Quick Teammate Station Directory */}
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5">
-              <div className="flex items-center justify-between mb-3">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300">
-                  Teammates & Officials Around the Grounds
-                </h4>
-                <span className="text-xs text-slate-400">
-                  Approach in the world or tap to talk directly
+            {/* Team list: the plain route that reaches everything the map does, no walking needed. */}
+            <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 scroll-mt-20" aria-labelledby="team-list-title">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 mb-3">
+                <h2
+                  id="team-list-title"
+                  ref={teamListRef}
+                  tabIndex={-1}
+                  className="text-base font-bold text-white outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded"
+                >
+                  Team list <span className="font-normal text-slate-300">(play without walking)</span>
+                </h2>
+                <span className="text-sm text-slate-300">
+                  Tap anyone to talk. Everything on the map is here too.
                 </span>
+              </div>
+
+              <div className="flex flex-wrap gap-2 mb-3">
+                <button
+                  type="button"
+                  onClick={() => setShowTrainingModal(true)}
+                  className="min-h-10 flex items-center gap-1.5 px-3 text-sm font-semibold text-amber-200 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 rounded-lg"
+                >
+                  <Award className="w-4 h-4" aria-hidden="true" />
+                  Drills and badges ({badgesEarnedCount}/{trainingModules.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveView('action_plan')}
+                  className="min-h-10 px-3 text-sm font-semibold text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg"
+                >
+                  Action plan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveView('questions')}
+                  className="min-h-10 px-3 text-sm font-semibold text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg"
+                >
+                  All questions
+                </button>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
@@ -519,7 +592,8 @@ export default function App() {
                         sounds.playSelectSound();
                         setActiveNPC(npc);
                       }}
-                      className="p-2.5 bg-slate-950/70 hover:bg-slate-800/80 border border-slate-800 hover:border-slate-700 rounded-xl text-left transition-all flex items-start gap-2.5"
+                      aria-label={`Talk to ${npc.name}, ${npc.role}, ${npc.locationName}. ${isDone ? 'All done' : `${comp.completed} of ${comp.total} answered`}${npc.id === nextStepNpcId ? '. Your next step' : ''}`}
+                      className={`p-2.5 bg-slate-950/70 hover:bg-slate-800/80 border rounded-xl text-left transition-all flex items-start gap-2.5 ${npc.id === nextStepNpcId ? 'border-amber-400' : 'border-slate-800 hover:border-slate-700'}`}
                     >
                       <div
                         className="w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold text-white shrink-0 mt-0.5"
@@ -539,13 +613,14 @@ export default function App() {
                           )}
                         </div>
                         <p className="text-[10px] text-slate-400 truncate">{npc.role}</p>
+                        {npc.id === nextStepNpcId && <p className="text-[10px] font-bold text-amber-300">Next step</p>}
                         <p className="text-[9px] text-emerald-400 truncate mt-0.5 flex items-center gap-1"><MapPin className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />{npc.locationName}</p>
                       </div>
                     </button>
                   );
                 })}
               </div>
-            </div>
+            </section>
           </div>
         )}
 
@@ -842,9 +917,27 @@ export default function App() {
           onClose={() => {
             setShowTrainingModal(false);
             setTargetTrainingModuleId(null);
+            showNextBadge();
           }}
         />
       )}
+
+      {/* A badge just earned, popping up on the grounds */}
+      {badgePop && (() => {
+        const mod = trainingModules.find((m) => m.id === badgePop.moduleId);
+        return mod ? (
+          <BadgePopup
+            module={mod}
+            giver={NPCS.find((n) => n.id === badgePop.npcId)}
+            earned={badgesEarnedCount}
+            total={trainingModules.length}
+            onClose={() => {
+              setBadgePop(null);
+              if (pendingBadges.current.length) window.setTimeout(showNextBadge, 0);
+            }}
+          />
+        ) : null;
+      })()}
 
       {/* Policy Document Modal */}
       {showPolicyModal && (
