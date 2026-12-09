@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { useDialogKeys } from './useDialogKeys';
 import { KeyHint } from './KeyHint';
+import { SPORTS, sportOf } from './sports';
 import { ClubProfile, ClubStream } from '../types/game';
 import { sounds } from '../utils/audio';
 import { X, ShieldCheck, Check, Sparkles } from 'lucide-react';
@@ -85,7 +86,7 @@ export const StreamSetupModal: React.FC<StreamSetupModalProps> = ({
     onSaveProfile({
       ...currentProfile,
       name,
-      sport,
+      sport: sportOf(sport).label,
       state,
       stream: computedStream,
       sellsAlcohol,
@@ -160,15 +161,16 @@ export const StreamSetupModal: React.FC<StreamSetupModalProps> = ({
             </div>
 
             <div>
-              <label className="text-xs text-slate-400 block mb-1">Sport / Code</label>
-              <input
-                type="text"
-                value={sport}
+              <label htmlFor="club-sport" className="text-xs text-slate-400 block mb-1">Sport</label>
+              <select
+                id="club-sport"
+                value={sportOf(sport).label}
                 onChange={(e) => setSport(e.target.value)}
-                placeholder="e.g. Australian Rules Football, Cricket, Soccer, Netball..."
                 className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500"
-                required
-              />
+              >
+                {SPORTS.map((s) => <option key={s.code} value={s.label}>{s.label}</option>)}
+              </select>
+              <p className="text-[11px] text-slate-400 mt-1">{sportOf(sport).field}, in the 3D view.</p>
             </div>
           </div>
 

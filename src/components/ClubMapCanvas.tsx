@@ -4,6 +4,7 @@ import { NPCS } from '../data/goodSportsQuestions';
 import { sounds } from '../utils/audio';
 import { drawClubMap } from './clubhouse-pixel-art';
 import { findNextStep } from './next-step';
+import { sportCodeOf } from './sports';
 import { WelcomeGate, welcomeSeen } from './WelcomeGate';
 import { GRANDSTAND, MAP_COLS, MAP_HEIGHT, MAP_ROWS, MAP_WIDTH, SENIOR_FENCE, TILE_SIZE } from './club-map-geometry';
 import { MessageSquare, Compass, Flag, BookOpen, Volume2, VolumeX, List, Award, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, RotateCcw, RotateCw, ZoomIn, ZoomOut } from 'lucide-react';
@@ -30,6 +31,9 @@ interface ClubMapCanvasProps {
   badgesEarned: number;
   badgesTotal: number;
   badgeNpcId?: string | null; // teammate holding up a badge you just earned
+  sport: string; // the club's sport, as stored in its profile
+  clubName: string;
+  onPickSport: (label: string) => void;
   isMuted: boolean;
   onToggleMute: () => void;
 }
@@ -129,6 +133,9 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
   badgesEarned,
   badgesTotal,
   badgeNpcId,
+  sport,
+  clubName,
+  onPickSport,
   isMuted,
   onToggleMute,
 }) => {
@@ -543,6 +550,9 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
         {view === '3d' ? (
           <Suspense fallback={<div className="scene3d scene3d--loading">Loading the 3D club…</div>}>
             <ClubScene3D
+              key={`${sportCodeOf(sport)}|${clubName}`}
+              sport={sportCodeOf(sport)}
+              clubName={clubName}
               player={player}
               nearbyNPC={nearbyNPC}
               npcCompletionMap={npcCompletionMap}
@@ -687,7 +697,7 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
         <span aria-hidden="true">·</span>
         <span>Click or tap anywhere on the map to walk there</span>
       </div>
-      {showWelcome && <WelcomeGate nextStep={nextStep} onClose={() => setShowWelcome(false)} onOpenList={() => { setShowWelcome(false); onOpenList(); }} />}
+      {showWelcome && <WelcomeGate nextStep={nextStep} sport={sport} onPickSport={onPickSport} onClose={() => setShowWelcome(false)} onOpenList={() => { setShowWelcome(false); onOpenList(); }} />}
     </div>
   );
 };
