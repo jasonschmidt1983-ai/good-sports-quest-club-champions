@@ -1,10 +1,12 @@
-import React, { useEffect, useRef, useState, useCallback, Suspense, lazy } from 'react';
+import React, { useEffect, useRef, useState, useCallback, useMemo, Suspense, lazy } from 'react';
 import { NPC, PlayerPosition } from '../types/game';
 import { NPCS } from '../data/goodSportsQuestions';
 import { sounds } from '../utils/audio';
 import { drawClubMap } from './clubhouse-pixel-art';
+import { findNextStep } from './next-step';
+import { WelcomeGate, welcomeSeen } from './WelcomeGate';
 import { GRANDSTAND, MAP_COLS, MAP_HEIGHT, MAP_ROWS, MAP_WIDTH, SENIOR_FENCE, TILE_SIZE } from './club-map-geometry';
-import { MessageSquare, Compass, Volume2, VolumeX, HelpCircle, Award, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, RotateCcw, RotateCw, ZoomIn, ZoomOut } from 'lucide-react';
+import { MessageSquare, Compass, Flag, BookOpen, Volume2, VolumeX, HelpCircle, Award, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, RotateCcw, RotateCw, ZoomIn, ZoomOut } from 'lucide-react';
 
 // The 3D view loads only when someone switches to it, so the 2D game stays light.
 const ClubScene3D = lazy(() => import('./ClubScene3D'));
@@ -136,6 +138,8 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
 
   const [nearbyNPC, setNearbyNPC] = useState<NPC | null>(null);
   const [currentZoneName, setCurrentZoneName] = useState<string>('Clubhouse Foyer');
+  const [showWelcome, setShowWelcome] = useState<boolean>(() => !welcomeSeen());
+  const nextStep = useMemo(() => findNextStep(npcCompletionMap), [npcCompletionMap]);
   const [view, setView] = useState<View>(readView);
   const [quarter, setQuarter] = useState(0);
   const [zoom, setZoom] = useState(1);
@@ -428,7 +432,7 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     const render = (timestamp: number) => {
       ctx.setTransform(RENDER_SCALE, 0, 0, RENDER_SCALE, 0, 0);
-      drawClubMap(ctx, player, nearbyNPC, npcCompletionMap, reduceMotion ? 0 : timestamp / 1000);
+      drawClubMap(ctx, player, nearbyNPC, npcCompletionMap, reduceMotion ? 0 : timestamp / 1000, nextStep?.npc.id);
       animationFrameRef.current = requestAnimationFrame(render);
     };
 
@@ -436,12 +440,12 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
     return () => {
       if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
     };
-  }, [player, nearbyNPC, npcCompletionMap, view]);
+  }, [player, nearbyNPC, npcCompletionMap, view, nextStep]);
 
   return (
     <div className="relative flex flex-col items-center select-none">
       {/* Zone Header Banner & Fast Controls */}
-      <div className="w-full max-w-5xl flex items-center justify-between px-4 py-2.5 bg-slate-800/90 border border-slate-700 rounded-t-xl backdrop-blur-sm">
+      <div className="w-full max-w-5xl flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-slate-800/90 border border-slate-700 rounded-t-xl backdrop-blur-sm">
         <div className="flex items-center gap-3">
           <div className="flex items-center justify-center w-7 h-7 rounded-lg bg-emerald-600/30 text-emerald-400 border border-emerald-500/30">
             <Compass className="w-4 h-4" />
@@ -453,7 +457,16 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
         </div>
 
         {/* Quick action buttons */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => setShowWelcome(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-300 hover:text-white bg-slate-700/60 hover:bg-slate-700 rounded-lg transition-colors border border-slate-600/50"
+            aria-label="How to play"
+          >
+            <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">How to play</span>
+          </button>
+
           <button
             onClick={onToggleMute}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-300 hover:text-white bg-slate-700/60 hover:bg-slate-700 rounded-lg transition-colors border border-slate-600/50"
@@ -479,6 +492,21 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
             <span>Club-Dex Hub</span>
           </button>
         </div>
+      </div>
+
+      {/* One suggested next step, so a new player knows who to see first. Nothing is locked. */}
+      <div className="w-full max-w-5xl flex items-start gap-2.5 px-4 py-2.5 bg-slate-900 border-x border-b border-slate-700 text-sm" aria-live="polite">
+        <Flag className="w-4 h-4 mt-0.5 shrink-0 text-amber-400" aria-hidden="true" />
+        {nextStep ? (
+          <p className="text-slate-200">
+            <span className="font-bold text-amber-300">Next step:</span> talk to {nextStep.npc.name} at the {nextStep.npc.locationName}.{' '}
+            <span className="text-slate-400">Area {nextStep.areaNumber} of 5: {nextStep.area}.</span>
+          </p>
+        ) : (
+          <p className="text-slate-200">
+            <span className="font-bold text-emerald-400">All stations done.</span> Open the Policy tab to sign your Good Sports commitment.
+          </p>
+        )}
       </div>
 
       {/* View switch and 3D camera controls */}
@@ -581,6 +609,7 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
       {/* Map key sits under the map so it never covers the grounds */}
       <ul className="map-key" aria-label="Map key">
         <li><span className="map-key__swatch map-key__swatch--quest" aria-hidden="true">!</span>Gold marker: someone to talk to</li>
+        <li><span className="map-key__swatch map-key__swatch--next" aria-hidden="true">!</span>Glowing marker: your next step</li>
         <li><span className="map-key__swatch map-key__swatch--done" aria-hidden="true">✓</span>Green tick: station complete</li>
         <li><span className="map-key__swatch map-key__swatch--you" aria-hidden="true"></span>You: the Club Champion in the red cap</li>
       </ul>
@@ -647,6 +676,7 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
         <span aria-hidden="true">·</span>
         <span>Click or tap anywhere on the map to walk there</span>
       </div>
+      {showWelcome && <WelcomeGate nextStep={nextStep} onClose={() => setShowWelcome(false)} />}
     </div>
   );
 };

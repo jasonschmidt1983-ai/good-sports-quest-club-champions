@@ -48,6 +48,7 @@
   border: 2px solid #1f2937;
 }
 .map-key__swatch--quest { background: #f6c445; }
+.map-key__swatch--next { background: #f6c445; box-shadow: 0 0 0 2px #f59e0b, 0 0 0 4px #fff3b0; }
 .map-key__swatch--done { background: #4ade80; }
 .map-key__swatch--you { background: #d44f45; border-radius: 50% 50% 4px 4px; }
 
