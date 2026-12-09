@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { NPCS } from '../data/goodSportsQuestions';
 import type { NPC, PlayerPosition } from '../types/game';
 import {
@@ -7,7 +8,7 @@ import {
 } from './club-map-geometry';
 import { LOOKS, type Look } from './clubhouse-pixel-art';
 
-// N64-style 3D view of the same club grid the 2D map uses: one world unit = one tile.
+// Cartoon-style 3D view of the same club grid the 2D map uses: one world unit = one tile.
 // The game logic (movement, walls, who is nearby) stays in ClubMapCanvas; this only draws it.
 
 export interface ClubScene3DProps {
@@ -54,12 +55,15 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
 
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: false });
+      renderer = new THREE.WebGLRenderer({ antialias: true });
     } catch {
       host.textContent = 'This device cannot show 3D graphics. Switch back to the 2D map.';
       return;
     }
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    // Film-style colour grading: richer colours, highlights that roll off instead of clipping.
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.25;
     renderer.domElement.setAttribute('role', 'img');
     renderer.domElement.setAttribute('aria-label', latest.current.label);
     canvasRef.current = renderer.domElement;
@@ -115,7 +119,15 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
       g.fillStyle = base; g.fillRect(0, 0, w, h);
       for (let i = 0; i < n; i++) { g.fillStyle = cols[i % cols.length]; g.fillRect((Math.random() * w) | 0, (Math.random() * h) | 0, 2, 2); }
     };
-    const lam = (o: THREE.MeshLambertMaterialParameters) => { const m = new THREE.MeshLambertMaterial(o); disposables.push(m); return m; };
+    // Cartoon shading: three flat bands of light (shade, mid, lit) instead of a smooth fall-off.
+    const bands = new THREE.DataTexture(new Uint8Array([90, 90, 90, 255, 175, 175, 175, 255, 255, 255, 255, 255]), 3, 1);
+    bands.minFilter = bands.magFilter = THREE.NearestFilter; bands.needsUpdate = true;
+    disposables.push(bands);
+    const lam = (o: THREE.MeshLambertMaterialParameters) => {
+      const { flatShading: _flat, ...rest } = o;
+      const m = new THREE.MeshToonMaterial({ ...(rest as THREE.MeshToonMaterialParameters), gradientMap: bands });
+      disposables.push(m); return m;
+    };
     const box = (w: number, h: number, d: number, mat: THREE.Material) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     const cyl = (rt: number, rb: number, h: number, mat: THREE.Material, seg = 8) => new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat);
     const place = <M extends THREE.Object3D>(m: M, x: number, y: number, z: number) => { m.position.set(x, y, z); scene.add(m); return m; };
@@ -172,7 +184,13 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
     flat(5, 6, lam({ map: lounge }), 16.5, 0.03, 12);
 
     const WALL_H = 2.2;
-    const wallTile = (c: number, r: number, mat: THREE.Material) => occl(place(box(1, WALL_H, 1, mat), tc(c), WALL_H / 2, tc(r)));
+    const wallAt = new Map<string, THREE.Mesh>();
+    const wallTile = (c: number, r: number, mat: THREE.Material) => {
+      const m = occl(place(box(1, WALL_H, 1, mat), tc(c), WALL_H / 2, tc(r)));
+      m.userData.noOutline = true; // walls get one outline per straight run instead (below)
+      wallAt.set(`${c},${r}`, m);
+      return m;
+    };
     const { collision } = latest.current;
     for (let r = 1; r <= 15; r++) for (let c = 1; c <= 19; c++) {
       if (collision[r]?.[c] !== 1) continue;
@@ -538,7 +556,7 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
     swayBunting(0);
 
     // Slow clouds high above; they ignore the fog so they read as sky, not haze.
-    const cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true, fog: false, emissive: 0xffffff, emissiveIntensity: 0.25 });
+    const cloudMat = new THREE.MeshToonMaterial({ color: 0xffffff, fog: false, emissive: 0xffffff, emissiveIntensity: 0.3, gradientMap: bands });
     disposables.push(cloudMat);
     const clouds = [[-6, 15, -6], [12, 17, -12], [30, 14, -4], [44, 16, 10], [6, 18, 30], [26, 15, 34]].map(([x, y, z], i) => {
       const g = new THREE.Group();
@@ -550,13 +568,53 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
       return place(g, x, y, z);
     });
 
+    // ---------- Grass tufts ----------
+    // Small blades on open grass only: never on floors, paths, courts or decks; sparser on the oval.
+    const tufts = (() => {
+      const bare = (x: number, z: number) => {
+        const c = Math.floor(x), r = Math.floor(z);
+        if (collision[r]?.[c] === 1) return true;
+        if (x >= 1 && x < 20 && z >= 1 && z < 16) return true; // clubhouse
+        if (x >= 10.8 && x < 16.2 && z >= 16.8 && z < 22) return true; // change rooms
+        if (x >= 22.3 && x < 30.7 && z >= 16 && z < 21.2) return true; // wellbeing deck
+        if (x >= JUNIOR_PITCH.x / T - 0.5 && x < JUNIOR_PITCH.right / T + 0.5 && z >= JUNIOR_PITCH.y / T - 0.5 && z < JUNIOR_PITCH.bottom / T + 0.5) return true;
+        return DIRT_PATHS.some((d) => x >= d.x / T - 0.15 && x < (d.x + d.w) / T + 0.15 && z >= d.y / T - 0.15 && z < (d.y + d.h) / T + 0.15);
+      };
+      const onOval = (x: number, z: number) => ((x - ovalX) / (ovalW / 2)) ** 2 + ((z - ovalZ) / (ovalD / 2)) ** 2 < 1;
+      const want = 3600, mesh = new THREE.InstancedMesh(new THREE.ConeGeometry(0.05, 0.24, 3), lam({ color: 0xffffff }), want);
+      const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), axis = new THREE.Vector3(), col = new THREE.Color();
+      let n = 0;
+      for (let guard = 0; n < want && guard < 60000; guard++) {
+        const x = -6 + Math.random() * 45, z = -5 + Math.random() * 35;
+        if (bare(x, z) || (onOval(x, z) && Math.random() < 0.7)) continue;
+        q.setFromAxisAngle(axis.set(Math.random() - 0.5, 0, Math.random() - 0.5).normalize(), Math.random() * 0.4);
+        sc.setScalar(0.7 + Math.random() * 0.8);
+        mesh.setMatrixAt(n, m.compose(new THREE.Vector3(x, 0.1, z), q, sc));
+        mesh.setColorAt(n, col.setHSL(0.27 + Math.random() * 0.06, 0.5, 0.32 + Math.random() * 0.14));
+        n++;
+      }
+      mesh.count = n; mesh.userData.noShadow = true;
+      return place(mesh, 0, 0, 0);
+    })();
+
     // ---------- People ----------
     const blob = (r: number) => {
       const m = new THREE.Mesh(new THREE.CircleGeometry(r, 12), new THREE.MeshBasicMaterial({ color: 0x0b1a10, transparent: true, opacity: 0.32 }));
       m.rotation.x = -Math.PI / 2; m.position.y = 0.03; return m;
     };
     const SKIN = [0xedb98c, 0xd99d78, 0xb9805e, 0x8d5a3f, 0xf1caa6];
+    // Chunky, rounded people: soft-cornered blocks, capsule arms and legs, a big friendly head.
+    const roundGeo = new Map<string, THREE.BufferGeometry>();
+    const rounded = (w: number, h: number, d: number) => {
+      const key = `${w},${h},${d}`;
+      let geo = roundGeo.get(key);
+      if (!geo) { geo = new RoundedBoxGeometry(w, h, d, 2, Math.min(w, h, d) * 0.32); roundGeo.set(key, geo); disposables.push(geo); }
+      return geo;
+    };
+    const capsule = (r: number, len: number, mat: THREE.Material) => new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 3, 8), mat);
+    const ball = (r: number, mat: THREE.Material) => new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), mat);
     const person = (shirtColor: string | number, look: Look = {}, opts: { skin?: number; hair?: number; playerCap?: boolean } = {}): Person => {
+      const box = (w: number, h: number, d: number, mat: THREE.Material) => new THREE.Mesh(rounded(w, h, d), mat);
       const g = new THREE.Group() as Person, body = new THREE.Group();
       g.add(body, blob(0.38));
       const shirt = lam({ color: new THREE.Color(shirtColor) });
@@ -564,36 +622,36 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
       const hair = lam({ color: look.hair ? new THREE.Color(look.hair) : opts.hair ?? 0x332b28 });
       const legs = [-0.11, 0.11].map((x) => {
         const p = new THREE.Group(); p.position.set(x, 0.5, 0);
-        const l = box(0.17, 0.48, 0.19, pants); l.position.y = -0.24;
-        const shoe = box(0.19, 0.08, 0.26, white); shoe.position.set(0, -0.46, 0.03);
+        const l = capsule(0.09, 0.3, pants); l.position.y = -0.24;
+        const shoe = box(0.2, 0.1, 0.27, white); shoe.position.set(0, -0.46, 0.03);
         p.add(l, shoe); body.add(p); return p;
       });
       const torso = box(0.48, 0.52, 0.28, shirt); torso.position.y = 0.76; body.add(torso);
       const arms = [-0.32, 0.32].map((x) => {
         const p = new THREE.Group(); p.position.set(x, 0.98, 0);
-        const a = box(0.13, 0.46, 0.15, shirt); a.position.y = -0.22;
-        const hand = box(0.12, 0.1, 0.13, skin); hand.position.y = -0.48;
+        const a = capsule(0.075, 0.32, shirt); a.position.y = -0.22;
+        const hand = ball(0.075, skin); hand.position.y = -0.47;
         p.add(a, hand); body.add(p); return p;
       });
-      const head = new THREE.Group(); head.position.y = 1.22; body.add(head);
-      head.add(box(0.38, 0.38, 0.36, skin));
-      const hairTop = box(0.4, 0.12, 0.38, hair); hairTop.position.y = 0.19; head.add(hairTop);
-      const hairBack = box(0.4, (look.hairStyle ?? 0) === 2 ? 0.42 : 0.26, 0.08, hair); hairBack.position.set(0, (look.hairStyle ?? 0) === 2 ? -0.02 : 0.06, -0.17); head.add(hairBack);
+      const head = new THREE.Group(); head.position.y = 1.27; body.add(head);
+      head.add(box(0.46, 0.44, 0.42, skin));
+      const hairTop = box(0.49, 0.15, 0.45, hair); hairTop.position.y = 0.2; head.add(hairTop);
+      const hairBack = box(0.48, (look.hairStyle ?? 0) === 2 ? 0.46 : 0.28, 0.1, hair); hairBack.position.set(0, (look.hairStyle ?? 0) === 2 ? -0.03 : 0.07, -0.19); head.add(hairBack);
       const ink = lam({ color: 0x1b1f27 });
-      [-0.08, 0.08].forEach((x) => { const e = box(0.05, 0.07, 0.02, ink); e.position.set(x, 0.02, 0.185); head.add(e); });
-      if (look.glasses) { const gl = box(0.3, 0.05, 0.02, ink); gl.position.set(0, 0.03, 0.19); head.add(gl); }
+      [-0.1, 0.1].forEach((x) => { const e = ball(0.045, ink); e.scale.set(0.8, 1.15, 0.5); e.position.set(x, 0.01, 0.21); e.userData.noOutline = true; head.add(e); });
+      if (look.glasses) { const gl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.05, 0.02), ink); gl.position.set(0, 0.03, 0.225); gl.userData.noOutline = true; head.add(gl); }
       const capColor = opts.playerCap ? 0xd44f45 : look.headwear === 'cap' ? new THREE.Color(look.headwearColor ?? '#1f7a4c') : null;
       if (capColor !== null) {
         const c = lam({ color: capColor });
-        const top = box(0.42, 0.14, 0.4, c); top.position.y = 0.24; head.add(top);
-        const brim = box(0.38, 0.04, 0.2, c); brim.position.set(0, 0.18, 0.27); head.add(brim);
+        const top = box(0.5, 0.17, 0.47, c); top.position.y = 0.27; head.add(top);
+        const brim = box(0.44, 0.05, 0.22, c); brim.position.set(0, 0.2, 0.3); head.add(brim);
       } else if (look.headwear === 'bucket') {
         const c = lam({ color: new THREE.Color(look.headwearColor ?? '#a08a5a') });
-        const top = cyl(0.2, 0.23, 0.16, c); top.position.y = 0.26; head.add(top);
-        const brim = cyl(0.34, 0.34, 0.03, c, 10); brim.position.y = 0.18; head.add(brim);
+        const top = cyl(0.24, 0.27, 0.18, c, 12); top.position.y = 0.3; head.add(top);
+        const brim = cyl(0.4, 0.4, 0.035, c, 14); brim.position.y = 0.21; head.add(brim);
       } else if (look.headwear === 'headset') {
-        const band = box(0.42, 0.04, 0.06, ink); band.position.y = 0.24; head.add(band);
-        const mic = box(0.04, 0.04, 0.18, ink); mic.position.set(0.2, -0.06, 0.12); head.add(mic);
+        const band = box(0.5, 0.05, 0.07, ink); band.position.y = 0.28; head.add(band);
+        const mic = box(0.05, 0.05, 0.2, ink); mic.position.set(0.24, -0.07, 0.14); head.add(mic);
       }
       const add = (m: THREE.Mesh, x: number, y: number, z: number) => { m.position.set(x, y, z); body.add(m); };
       if (look.outfit === 'hivis') { add(box(0.5, 0.42, 0.3, lam({ color: 0xd6ea3a })), 0, 0.8, 0); add(box(0.51, 0.05, 0.31, lam({ color: 0xf4f6f0 })), 0, 0.74, 0); }
@@ -658,12 +716,69 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
       footy.rotation.set(0, Math.atan2(tx - fx, tz - fz) + Math.PI / 2, k < 1 ? k * Math.PI * 6 : 0);
     };
 
+    // Cartoon outlines: a slightly larger dark copy drawn inside out behind each solid shape.
+    // Skips flat ground, signs, instanced crowds of small things, and tiny details like eyes.
+    const outlineMat = new THREE.MeshBasicMaterial({ color: 0x14181f, side: THREE.BackSide });
+    disposables.push(outlineMat);
+    const hulls: THREE.Mesh[] = [];
+    const outline = (m: THREE.Mesh, width: number) => {
+      const geo = m.geometry;
+      if (!geo.boundingBox) geo.computeBoundingBox();
+      const bb = geo.boundingBox as THREE.Box3, size = bb.getSize(new THREE.Vector3()), mid = bb.getCenter(new THREE.Vector3());
+      if (Math.max(size.x, size.y, size.z) < 0.09) return;
+      const hull = new THREE.Mesh(geo, outlineMat);
+      const k = new THREE.Vector3(1 + (2 * width) / Math.max(size.x, 0.02), 1 + (2 * width) / Math.max(size.y, 0.02), 1 + (2 * width) / Math.max(size.z, 0.02));
+      hull.scale.copy(k);
+      hull.position.set(mid.x * (1 - k.x), mid.y * (1 - k.y), mid.z * (1 - k.z)); // grow about the shape's centre
+      hull.userData.isHull = true;
+      m.add(hull); m.userData.hull = hull; hulls.push(hull);
+    };
+    // One outline per straight run of wall, so the walls read as solid, not as a row of blocks.
+    // A run's outline hides while any block in it has faded to show someone behind it.
+    const wallRuns: { hull: THREE.Mesh; members: THREE.Mesh[] }[] = [];
+    {
+      const W = 0.035, done = new Set<string>();
+      const runFrom = (c: number, r: number, dc: number, dr: number) => {
+        const members: THREE.Mesh[] = [];
+        for (let k = 0; ; k++) { const m = wallAt.get(`${c + dc * k},${r + dr * k}`); if (!m) break; members.push(m); }
+        return members;
+      };
+      wallAt.forEach((_, key) => {
+        const [c, r] = key.split(',').map(Number);
+        ([[1, 0], [0, 1]] as const).forEach(([dc, dr]) => {
+          if (wallAt.has(`${c - dc},${r - dr}`)) return; // not the start of a run
+          const members = runFrom(c, r, dc, dr);
+          const lone = members.length === 1 && (wallAt.has(`${c - dr},${r - dc}`) || wallAt.has(`${c + dr},${r + dc}`));
+          if (lone || done.has(`${key}:${members.length}`)) return; // single blocks belong to the run across them
+          done.add(`${key}:${members.length}`);
+          const len = members.length;
+          const hull = new THREE.Mesh(new THREE.BoxGeometry((dc ? len : 1) + 2 * W, WALL_H + 2 * W, (dr ? len : 1) + 2 * W), outlineMat);
+          place(hull, c + (dc ? len : 1) / 2, WALL_H / 2, r + (dr ? len : 1) / 2);
+          hull.userData.isHull = true; hulls.push(hull);
+          wallRuns.push({ hull, members });
+        });
+      });
+    }
+    {
+      const peopleParts = new Set<THREE.Object3D>();
+      [you, ...npcs.map((n) => n.mesh)].forEach((p) => p.traverse((o) => peopleParts.add(o)));
+      const solids: THREE.Mesh[] = [];
+      scene.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh || (m as THREE.InstancedMesh).isInstancedMesh || m.userData.isHull || m.userData.noOutline || m.userData.noShadow) return;
+        if (m.geometry instanceof THREE.PlaneGeometry || m.geometry instanceof THREE.CircleGeometry) return;
+        if ((m.material as THREE.Material).type === 'MeshBasicMaterial' || m === footy) return;
+        solids.push(m);
+      });
+      solids.forEach((m) => outline(m, peopleParts.has(m) ? 0.022 : 0.035));
+    }
+
     // Shadows: everything solid casts one; flat ground and floors only receive them.
     scene.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh) return;
       const isFlat = m.geometry instanceof THREE.PlaneGeometry && Math.abs(m.rotation.x + Math.PI / 2) < 0.01;
-      const basic = (m.material as THREE.Material).type === 'MeshBasicMaterial';
+      const basic = (m.material as THREE.Material).type === 'MeshBasicMaterial' || m.userData.isHull;
       m.receiveShadow = !basic;
       m.castShadow = !isFlat && !basic && !m.userData.noShadow;
     });
@@ -744,7 +859,9 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
         const mat = o.material as THREE.Material;
         mat.opacity = o.userData.fade;
         mat.depthWrite = o.userData.fade > 0.95;
+        if (o.userData.hull) o.userData.hull.visible = outlinesOn && o.userData.fade > 0.9;
       });
+      wallRuns.forEach((w) => { w.hull.visible = outlinesOn && w.members.every((m) => m.userData.fade > 0.9); });
     };
     const v = new THREE.Vector3();
     const placeTags = () => {
@@ -761,6 +878,7 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
     // ---------- Size, swipe, loop ----------
     let retro = latest.current.retro;
     let quality = 1; // drops to 0.75 then 0.55 if the device struggles
+    let outlinesOn = true;
     const lights: THREE.PointLight[] = [];
     scene.traverse((o) => { if ((o as THREE.PointLight).isPointLight) lights.push(o as THREE.PointLight); });
     const resize = () => {
@@ -836,6 +954,8 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
         if (slowSince === 0) slowSince = now;
         else if (now - slowSince > 1500) {
           quality = quality > 0.8 ? 0.75 : 0.55;
+          // First step: drop the outlines and grass. Second step: the extra lights and the shadows.
+          outlinesOn = false; hulls.forEach((h) => { h.visible = false; }); tufts.visible = false;
           if (quality <= 0.55) { lights.forEach((l) => { l.visible = false; }); sun.castShadow = false; }
           resize(); slowSince = 0; avgDt = 1 / 60;
         }
