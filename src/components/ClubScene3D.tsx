@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { NPCS } from '../data/goodSportsQuestions';
 import type { NPC, PlayerPosition } from '../types/game';
@@ -28,6 +28,9 @@ export interface ClubScene3DProps {
 const T = TILE_SIZE;
 const tc = (col: number) => col + 0.5; // tile centre
 const SKY = 0x9cc8e3;
+const TOUR_KEY = 'gsq-3d-tour-seen';
+const TOUR_MS = 7500;
+const tourSeen = () => { try { return window.localStorage.getItem(TOUR_KEY) === '1'; } catch { return true; } };
 
 type Person = THREE.Group & { userData: { body: THREE.Group; legs: THREE.Group[]; arms: THREE.Group[] } };
 
@@ -36,6 +39,12 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
   const tagsRef = useRef<HTMLDivElement | null>(null);
   const latest = useRef(props);
   latest.current = props;
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const endTourRef = useRef<() => void>(() => {});
+  const [touring, setTouring] = useState(false);
+
+  // The canvas carries the scene's description, so the tour's Skip button beside it stays reachable.
+  useEffect(() => { canvasRef.current?.setAttribute('aria-label', props.label); }, [props.label]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -51,7 +60,11 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
       return;
     }
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.domElement.setAttribute('aria-hidden', 'true');
+    renderer.domElement.setAttribute('role', 'img');
+    renderer.domElement.setAttribute('aria-label', latest.current.label);
+    canvasRef.current = renderer.domElement;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -60,12 +73,29 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
     host.prepend(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(SKY);
+    // A sunny afternoon: deep blue overhead fading to the hazy horizon colour the fog uses.
+    {
+      const c = document.createElement('canvas'); c.width = 2; c.height = 256;
+      const g = c.getContext('2d') as CanvasRenderingContext2D;
+      const grad = g.createLinearGradient(0, 0, 0, 256);
+      grad.addColorStop(0, '#3f86c9'); grad.addColorStop(0.65, '#8fc0e2'); grad.addColorStop(1, '#bcdcef');
+      g.fillStyle = grad; g.fillRect(0, 0, 2, 256);
+      const sky = new THREE.CanvasTexture(c); sky.colorSpace = THREE.SRGBColorSpace;
+      scene.background = sky;
+    }
     scene.fog = new THREE.Fog(SKY, 16, 46);
-    scene.add(new THREE.HemisphereLight(0xdff1ff, 0x4f6b3a, 1.15));
-    const sun = new THREE.DirectionalLight(0xfff1d6, 1.6);
-    sun.position.set(-8, 14, 6);
-    scene.add(sun);
+    scene.add(new THREE.HemisphereLight(0xdff1ff, 0x4f6b3a, 0.95));
+    // A low afternoon sun from the west, so shadows fall sideways where the camera can see them.
+    const sun = new THREE.DirectionalLight(0xfff1d6, 1.9);
+    sun.position.set(MAP_COLS / 2 - 17, 14, MAP_ROWS / 2 + 4);
+    sun.target.position.set(MAP_COLS / 2, 0, MAP_ROWS / 2);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun.shadow.camera, { left: -25, right: 25, top: 25, bottom: -25, near: 1, far: 60 });
+    sun.shadow.camera.updateProjectionMatrix();
+    sun.shadow.bias = -0.0008;
+    sun.shadow.normalBias = 0.03;
+    scene.add(sun, sun.target);
     const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 140);
     const disposables: { dispose: () => void }[] = [];
 
@@ -170,6 +200,8 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
       occl(place(roof, 0.7, WALL_H, 8.5));
       const cr = place(box(6.4, 0.12, 5.4, lam({ map: iron.clone() })), 14, WALL_H + 0.06, 19.5);
       occl(cr);
+      // The roofs fade away to show the rooms inside, so they must not leave them in shade either.
+      roof.userData.noShadow = true; cr.userData.noShadow = true;
     }
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(5, 0.9), lam({ map: signTexture('WATTLE VALLEY ROVERS', '#1f6b45', '#ffffff', 320, 52) }));
     occl(place(sign, 11.5, WALL_H + 0.45, 16.03));
@@ -455,6 +487,69 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
       BUSH_PLACEMENTS.forEach(({ x, y }) => { const b = place(new THREE.Mesh(new THREE.IcosahedronGeometry(0.35, 0), bush), (x + 12) / T, 0.25, (y + 18) / T); b.scale.y = 0.7; });
     }
 
+    // ---------- A living club: flags, bunting, clouds ----------
+    const waving: { geo: THREE.BufferGeometry; base: Float32Array; w: number; phase: number }[] = [];
+    const flag = (x: number, y: number, z: number, poleH: number, phase: number) => {
+      place(cyl(0.035, 0.045, poleH, white), x, y + poleH / 2, z);
+      place(new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), lam({ color: 0xe0b23c })), x, y + poleH + 0.04, z);
+      const fw = 1.1, fh = 0.66;
+      const geo = new THREE.PlaneGeometry(fw, fh, 12, 4);
+      geo.translate(fw / 2, 0, 0); // pinned to the pole at x = 0
+      const cloth = tex(64, 40, (g, w, h) => {
+        g.fillStyle = '#1f6b45'; g.fillRect(0, 0, w, h);
+        g.fillStyle = '#e0b23c'; g.fillRect(0, h / 3, w, h / 3);
+        g.fillStyle = '#ffffff'; g.fillRect(0, h / 3 - 2, w, 2); g.fillRect(0, (2 * h) / 3, w, 2);
+      });
+      const m = place(new THREE.Mesh(geo, lam({ map: cloth, side: THREE.DoubleSide })), x + 0.04, y + poleH - fh / 2, z);
+      m.rotation.y = 0.5;
+      waving.push({ geo, base: Float32Array.from(geo.attributes.position.array as Float32Array), w: fw, phase });
+    };
+    flag(3, WALL_H + 2 * 0.25, 8.5, 2.2, 0);
+    flag(18.4, WALL_H + 2 * 0.25, 8.5, 2.2, 1.3);
+    flag(GRANDSTAND.x / T + GRANDSTAND.w / T / 2, 2.8, 0.95, 1.6, 2.1);
+
+    // Bunting: club-coloured pennants strung along the oval fence and across the clubhouse front.
+    const pennants: { pos: THREE.Vector3; yaw: number; phase: number }[] = [];
+    const string = (ax: number, az: number, bx: number, bz: number, y: number, sag: number) => {
+      const len = Math.hypot(bx - ax, bz - az), n = Math.floor(len / 0.42), yaw = Math.atan2(-(bz - az), bx - ax);
+      for (let i = 0; i <= n; i++) {
+        const k = i / n;
+        pennants.push({ pos: new THREE.Vector3(ax + (bx - ax) * k, y - sag * 4 * k * (1 - k), az + (bz - az) * k), yaw, phase: pennants.length * 0.7 });
+      }
+    };
+    string(20.6, 2.05, 31.9, 2.05, 1.05, 0.22);
+    string(31.95, 2.2, 31.95, 13.8, 1.05, 0.22);
+    string(1.4, 16.08, 8.6, 16.08, 2.05, 0.12);
+    string(14.4, 16.08, 19.6, 16.08, 2.05, 0.12);
+    const pennantGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-0.13, 0, 0), new THREE.Vector3(0.13, 0, 0), new THREE.Vector3(0, -0.24, 0)]);
+    pennantGeo.computeVertexNormals();
+    const bunting = new THREE.InstancedMesh(pennantGeo, lam({ side: THREE.DoubleSide }), pennants.length);
+    const PCOL = [new THREE.Color(0x1f6b45), new THREE.Color(0xe0b23c), new THREE.Color(0xf4f1e6)];
+    pennants.forEach((_, i) => bunting.setColorAt(i, PCOL[i % 3]));
+    scene.add(bunting);
+    const pm = new THREE.Matrix4(), pq = new THREE.Quaternion(), pe = new THREE.Euler(0, 0, 0, 'YXZ'), one = new THREE.Vector3(1, 1, 1);
+    const swayBunting = (t: number) => {
+      pennants.forEach((p, i) => {
+        pe.set(reduceMotion ? 0.15 : Math.sin(t * 2.6 + p.phase) * 0.35 + 0.1, p.yaw, 0);
+        pm.compose(p.pos, pq.setFromEuler(pe), one); bunting.setMatrixAt(i, pm);
+      });
+      bunting.instanceMatrix.needsUpdate = true;
+    };
+    swayBunting(0);
+
+    // Slow clouds high above; they ignore the fog so they read as sky, not haze.
+    const cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true, fog: false, emissive: 0xffffff, emissiveIntensity: 0.25 });
+    disposables.push(cloudMat);
+    const clouds = [[-6, 15, -6], [12, 17, -12], [30, 14, -4], [44, 16, 10], [6, 18, 30], [26, 15, 34]].map(([x, y, z], i) => {
+      const g = new THREE.Group();
+      [[0, 0, 0, 1.6], [1.5, -0.2, 0.3, 1.2], [-1.4, -0.3, -0.2, 1.1], [0.4, 0.5, -0.4, 1.0]].forEach(([dx, dy, dz, r]) => {
+        const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 0), cloudMat);
+        puff.position.set(dx, dy, dz); puff.scale.y = 0.6; puff.userData.noShadow = true; g.add(puff);
+      });
+      g.scale.setScalar(1 + (i % 3) * 0.3);
+      return place(g, x, y, z);
+    });
+
     // ---------- People ----------
     const blob = (r: number) => {
       const m = new THREE.Mesh(new THREE.CircleGeometry(r, 12), new THREE.MeshBasicMaterial({ color: 0x0b1a10, transparent: true, opacity: 0.32 }));
@@ -543,8 +638,52 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
     you.rotation.y = FACE[start.dir];
     const walk = { fx: tc(start.x), fz: tc(start.y), tx: tc(start.x), tz: tc(start.y), t: 1 };
 
+    // Coach Reuben and Alex kick a footy to each other on the oval.
+    const kickers = ['npc_coach_marcus', 'npc_sam_grounds'].map((id) => npcs.find((n) => n.npc.id === id));
+    const footy = place(new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), lam({ color: 0x9a3b1f })), 0, 0.15, 0);
+    footy.scale.set(1.45, 1, 1);
+    const [ka, kb] = kickers;
+    if (ka && kb) {
+      ka.baseYaw = Math.atan2(kb.mesh.position.x - ka.mesh.position.x, kb.mesh.position.z - ka.mesh.position.z);
+      kb.baseYaw = Math.atan2(ka.mesh.position.x - kb.mesh.position.x, ka.mesh.position.z - kb.mesh.position.z);
+      footy.position.set(ka.mesh.position.x + Math.sin(ka.baseYaw) * 0.35, 0.15, ka.mesh.position.z + Math.cos(ka.baseYaw) * 0.35);
+    } else footy.visible = false;
+    const kickFooty = (t: number) => {
+      if (!ka || !kb || reduceMotion) return;
+      const cycle = 3.2, u = (t % (cycle * 2)) / cycle, leg = Math.floor(u), k = Math.min(1, (u - leg) / 0.7);
+      const [from, to] = leg === 0 ? [ka, kb] : [kb, ka];
+      const fx = from.mesh.position.x + Math.sin(from.baseYaw) * 0.35, fz = from.mesh.position.z + Math.cos(from.baseYaw) * 0.35;
+      const tx = to.mesh.position.x + Math.sin(to.baseYaw) * 0.35, tz = to.mesh.position.z + Math.cos(to.baseYaw) * 0.35;
+      footy.position.set(fx + (tx - fx) * k, 0.15 + Math.sin(Math.PI * k) * 2.6, fz + (tz - fz) * k);
+      footy.rotation.set(0, Math.atan2(tx - fx, tz - fz) + Math.PI / 2, k < 1 ? k * Math.PI * 6 : 0);
+    };
+
+    // Shadows: everything solid casts one; flat ground and floors only receive them.
+    scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      const isFlat = m.geometry instanceof THREE.PlaneGeometry && Math.abs(m.rotation.x + Math.PI / 2) < 0.01;
+      const basic = (m.material as THREE.Material).type === 'MeshBasicMaterial';
+      m.receiveShadow = !basic;
+      m.castShadow = !isFlat && !basic && !m.userData.noShadow;
+    });
+
     // ---------- Camera, fading, tags ----------
     let yaw = latest.current.quarter * (Math.PI / 2);
+    // The arrival tour plays the first time someone opens the 3D view, unless they prefer less motion.
+    let tour: number | null = !reduceMotion && !tourSeen() ? performance.now() : null;
+    const tourPos = new THREE.Vector3(), tourLook = new THREE.Vector3();
+    const endTour = () => {
+      if (tour === null) return;
+      tour = null;
+      try { window.localStorage.setItem(TOUR_KEY, '1'); } catch { /* private mode: the tour plays again next time */ }
+      setTouring(false);
+    };
+    endTourRef.current = endTour;
+    if (tour !== null) setTouring(true);
+    // Any key skips the tour; the key still does its usual job.
+    const skipKey = () => endTour();
+    window.addEventListener('keydown', skipKey, true);
     const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), wantPos = new THREE.Vector3(), wantLook = new THREE.Vector3();
     const aim = (dt: number, snap: boolean) => {
       const { quarter, zoom, wide } = latest.current;
@@ -569,9 +708,22 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
       const k = snap || reduceMotion ? 1 : 1 - Math.exp(-dt * 6);
       camLook.lerp(wantLook, k);
       camPos.lerp(wantPos, k);
-      camera.position.copy(camPos); camera.lookAt(camLook);
       const fog = scene.fog as THREE.Fog;
       fog.near = wide ? 40 : 16 * zoom; fog.far = wide ? 95 : 46 * Math.max(1, zoom);
+      if (tour) {
+        // Arrival: a sweeping circle high over the club that spirals down to land behind you.
+        const u = Math.min(1, (performance.now() - tour) / TOUR_MS);
+        const e = u * u * (3 - 2 * u);
+        const land = u < 0.6 ? 0 : ((u - 0.6) / 0.4) ** 2 * (3 - 2 * ((u - 0.6) / 0.4));
+        const a = yaw + Math.PI * 1.4 * (1 - e), r = 27 - 13 * e, h = 23 - 12 * e;
+        tourPos.set(MAP_COLS / 2 + Math.sin(a) * r, h, MAP_ROWS / 2 + Math.cos(a) * r);
+        tourLook.set(MAP_COLS / 2, 0, MAP_ROWS / 2);
+        camPos.copy(tourPos.lerp(wantPos, land));
+        camLook.copy(tourLook.lerp(wantLook, land));
+        fog.near += (60 - fog.near) * (1 - land); fog.far += (120 - fog.far) * (1 - land);
+        if (u >= 1) endTour();
+      }
+      camera.position.copy(camPos); camera.lookAt(camLook);
     };
     const ray = new THREE.Raycaster(), headPos = new THREE.Vector3(), dir = new THREE.Vector3();
     const fade = (dt: number) => {
@@ -639,6 +791,7 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
       if (tapRay.ray.intersectPlane(groundPlane, hitPoint)) latest.current.onTapTile(Math.floor(hitPoint.x), Math.floor(hitPoint.z));
     };
     const down = (e: PointerEvent) => {
+      if (tour !== null) { endTour(); return; }
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pts.size === 1) gesture = { x: e.clientX, y: e.clientY, t: performance.now(), pinch: false };
       if (pts.size === 2) {
@@ -683,7 +836,7 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
         if (slowSince === 0) slowSince = now;
         else if (now - slowSince > 1500) {
           quality = quality > 0.8 ? 0.75 : 0.55;
-          if (quality <= 0.55) lights.forEach((l) => { l.visible = false; });
+          if (quality <= 0.55) { lights.forEach((l) => { l.visible = false; }); sun.castShadow = false; }
           resize(); slowSince = 0; avgDt = 1 / 60;
         }
       } else slowSince = 0;
@@ -713,6 +866,20 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
         n.mesh.rotation.y = p.nearbyNPC?.id === n.npc.id ? Math.atan2(you.position.x - n.mesh.position.x, you.position.z - n.mesh.position.z) : n.baseYaw;
         animate(n.mesh as Person, false, t, n.phase);
       });
+      // Flags ripple from the pole outwards; bunting sways; clouds drift; the footy flies.
+      waving.forEach(({ geo, base, w, phase }) => {
+        const pos = geo.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < pos.count; i++) {
+          const x = base[i * 3], reach = x / w;
+          pos.setZ(i, reduceMotion ? reach * 0.12 : Math.sin(t * 5 - x * 4 + phase) * 0.12 * reach + reach * 0.05);
+        }
+        pos.needsUpdate = true; geo.computeVertexNormals();
+      });
+      if (!reduceMotion) {
+        swayBunting(t);
+        clouds.forEach((c) => { c.position.x += dt * 0.35; if (c.position.x > 52) c.position.x = -18; });
+      }
+      kickFooty(t);
       aim(dt, false);
       fade(dt);
       renderer.render(scene, camera);
@@ -724,6 +891,8 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
+      window.removeEventListener('keydown', skipKey, true);
+      endTourRef.current = () => {};
       renderer.domElement.removeEventListener('pointerdown', down);
       renderer.domElement.removeEventListener('pointermove', moveP);
       renderer.domElement.removeEventListener('pointerup', up);
@@ -737,8 +906,14 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
   }, []);
 
   return (
-    <div ref={hostRef} className="scene3d" role="img" aria-label={props.label}>
+    <div ref={hostRef} className="scene3d">
       <div ref={tagsRef} className="scene3d-tags" aria-hidden="true" />
+      {touring && (
+        <div className="scene3d-tour" role="status">
+          <p><strong>Welcome to Wattle Valley Rovers</strong><span>A quick look around the grounds</span></p>
+          <button type="button" onClick={() => endTourRef.current()}>Skip tour</button>
+        </div>
+      )}
     </div>
   );
 };
