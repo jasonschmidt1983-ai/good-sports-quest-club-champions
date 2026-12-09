@@ -2,6 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { SportCode } from './sports';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { NPCS } from '../data/goodSportsQuestions';
 import type { NPC, PlayerPosition } from '../types/game';
 import {
@@ -86,7 +91,7 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
       const c = document.createElement('canvas'); c.width = 2; c.height = 256;
       const g = c.getContext('2d') as CanvasRenderingContext2D;
       const grad = g.createLinearGradient(0, 0, 0, 256);
-      grad.addColorStop(0, '#3f86c9'); grad.addColorStop(0.65, '#8fc0e2'); grad.addColorStop(1, '#bcdcef');
+      grad.addColorStop(0, '#2f78c4'); grad.addColorStop(0.55, '#86bde3'); grad.addColorStop(0.85, '#cfe3ee'); grad.addColorStop(1, '#f3e2c2');
       g.fillStyle = grad; g.fillRect(0, 0, 2, 256);
       const sky = new THREE.CanvasTexture(c); sky.colorSpace = THREE.SRGBColorSpace;
       scene.background = sky;
@@ -104,6 +109,22 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
     sun.shadow.bias = -0.0008;
     sun.shadow.normalBias = 0.03;
     scene.add(sun, sun.target);
+    // The sun's glow, far off in the direction the light comes from; it never fogs out.
+    {
+      const c = document.createElement('canvas'); c.width = c.height = 128;
+      const g = c.getContext('2d') as CanvasRenderingContext2D;
+      const rg = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+      rg.addColorStop(0, 'rgba(255,250,228,1)'); rg.addColorStop(0.12, 'rgba(255,240,200,0.95)');
+      rg.addColorStop(0.35, 'rgba(255,214,150,0.35)'); rg.addColorStop(1, 'rgba(255,200,140,0)');
+      g.fillStyle = rg; g.fillRect(0, 0, 128, 128);
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+      const m = new THREE.SpriteMaterial({ map: t, fog: false, depthWrite: false, transparent: true, blending: THREE.AdditiveBlending });
+      const glow = new THREE.Sprite(m);
+      glow.position.copy(sun.position).sub(sun.target.position).normalize().multiplyScalar(95).add(sun.target.position);
+      glow.scale.setScalar(46);
+      scene.add(glow);
+      sun.userData.glowParts = [t, m];
+    }
     const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 140);
     const disposables: { dispose: () => void }[] = [];
 
@@ -619,6 +640,7 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
     }
 
     // ---------- Gum trees and bushes, at the 2D map's positions ----------
+    const canopies: { mesh: THREE.Mesh; x: number; z: number; phase: number }[] = [];
     {
       const trunk = lam({ color: 0xd8d2c4 }), leafA = lam({ color: 0x6f8f4c, flatShading: true }), leafB = lam({ color: 0x5c7d40, flatShading: true });
       TREE_PLACEMENTS.forEach(({ x, y, scale }, i) => {
@@ -628,6 +650,7 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
         ([[0, 2.8, 0, 1.0, leafA], [0.55, 2.4, 0.25, 0.75, leafB], [-0.5, 2.5, -0.2, 0.7, leafA]] as const).forEach(([dx, yy, dz, r, m]) => {
           const c = occl(place(new THREE.Mesh(new THREE.IcosahedronGeometry(r * k, 0), m), bx + dx * k, yy * k, bz + dz * k));
           c.scale.y = 0.75;
+          canopies.push({ mesh: c, x: c.position.x, z: c.position.z, phase: i * 1.7 + dx });
         });
       });
       const bush = lam({ color: 0x2f6b45, flatShading: true });
@@ -699,6 +722,7 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
 
     // ---------- Grass tufts ----------
     // Small blades on open grass only: never on floors, paths, courts or decks; sparser on the oval.
+    const windTime = { value: 0 };
     const tufts = (() => {
       const bare = (x: number, z: number) => {
         const c = Math.floor(x), r = Math.floor(z);
@@ -722,6 +746,15 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
         n++;
       }
       mesh.count = n; mesh.userData.noShadow = true;
+      // A breeze: each blade's tip leans with a wave that rolls across the ground.
+      (mesh.material as THREE.Material).onBeforeCompile = (sh) => {
+        sh.uniforms.uWind = windTime;
+        sh.vertexShader = 'uniform float uWind;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+          float tip = clamp(position.y + 0.12, 0.0, 0.24);
+          vec2 at = instanceMatrix[3].xz;
+          transformed.x += sin(uWind * 1.8 + at.x * 0.45 + at.y * 0.3) * tip * 0.35;
+          transformed.z += cos(uWind * 1.3 + at.x * 0.3) * tip * 0.15;`);
+      };
       return place(mesh, 0, 0, 0);
     })();
 
@@ -1021,10 +1054,36 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
     let outlinesOn = true;
     const lights: THREE.PointLight[] = [];
     scene.traverse((o) => { if ((o as THREE.PointLight).isPointLight) lights.push(o as THREE.PointLight); });
+    // Finishing touches, drawn after the scene: a gentle glow on lights and windows, and a warm colour
+    // grade with a soft vignette. (Ambient occlusion was tried: it blacked out the flat signs.)
+    const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+    composer.addPass(new RenderPass(scene, camera));
+    const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.28, 0.5, 0.92);
+    composer.addPass(bloom);
+    const grade = new ShaderPass({
+      uniforms: { tDiffuse: { value: null }, sat: { value: 1.1 }, contrast: { value: 1.04 }, warm: { value: new THREE.Vector3(1.02, 1.0, 0.97) }, vignette: { value: 0.3 } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform sampler2D tDiffuse; uniform float sat; uniform float contrast; uniform vec3 warm; uniform float vignette; varying vec2 vUv;
+        void main(){
+          vec4 c = texture2D(tDiffuse, vUv);
+          float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+          vec3 col = mix(vec3(l), c.rgb, sat) * warm;
+          col = (col - 0.18) * contrast + 0.18;
+          float d = distance(vUv, vec2(0.5));
+          col *= 1.0 - vignette * smoothstep(0.35, 0.85, d);
+          gl_FragColor = vec4(max(col, 0.0), c.a);
+        }`,
+    });
+    composer.addPass(grade);
+    composer.addPass(new OutputPass());
+    let effects = true;
+
     const resize = () => {
       const r = Math.min(window.devicePixelRatio || 1, 2);
       renderer.setPixelRatio((retro ? Math.max(0.5, r * 0.45) : r) * quality);
       renderer.setSize(host.clientWidth, host.clientHeight, false);
+      composer.setPixelRatio(renderer.getPixelRatio());
+      composer.setSize(host.clientWidth, host.clientHeight);
       camera.aspect = host.clientWidth / Math.max(1, host.clientHeight);
       camera.updateProjectionMatrix();
     };
@@ -1096,6 +1155,8 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
           quality = quality > 0.8 ? 0.75 : 0.55;
           // First step: drop the outlines and grass. Second step: the extra lights and the shadows.
           outlinesOn = false; hulls.forEach((h) => { h.visible = false; }); tufts.visible = false;
+          bloom.enabled = false;
+          if (quality <= 0.55) effects = false;
           if (quality <= 0.55) { lights.forEach((l) => { l.visible = false; }); sun.castShadow = false; }
           resize(); slowSince = 0; avgDt = 1 / 60;
         }
@@ -1140,11 +1201,17 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
       if (!reduceMotion) {
         swayBunting(t);
         clouds.forEach((c) => { c.position.x += dt * 0.35; if (c.position.x > 52) c.position.x = -18; });
+        windTime.value = t;
+        canopies.forEach((c) => {
+          const s = Math.sin(t * 1.1 + c.phase + c.x * 0.2);
+          c.mesh.rotation.z = s * 0.05; c.mesh.rotation.x = Math.cos(t * 0.8 + c.phase) * 0.03;
+          c.mesh.position.x = c.x + s * 0.04;
+        });
       }
       kickFooty(t);
       aim(dt, false);
       fade(dt);
-      renderer.render(scene, camera);
+      if (effects) composer.render(dt); else renderer.render(scene, camera);
       placeTags();
       raf = requestAnimationFrame(frame);
     };
@@ -1162,6 +1229,8 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
       npcs.forEach((n) => n.tag.remove());
       scene.traverse((o) => { if ((o as THREE.Mesh).geometry) (o as THREE.Mesh).geometry.dispose(); });
       disposables.forEach((d) => d.dispose());
+      (sun.userData.glowParts as { dispose: () => void }[]).forEach((d) => d.dispose());
+      composer.dispose(); bloom.dispose();
       renderer.dispose();
       renderer.domElement.remove();
     };
