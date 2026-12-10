@@ -16,6 +16,11 @@ export const SPORT_GAMES: Partial<Record<SportCode, SportGame>> = {
     blurb: 'Ten set shots from the mark. Lock your aim, lock your power, and allow for the wind.',
     closeType: 'afl-set-shot:close',
   },
+  basketball: {
+    file: 'hoops-hot-shot.html', title: 'Hot Shot', ask: 'Test your shooting?', play: 'Shoot some hoops',
+    blurb: 'Five racks of five from five spots. Jump, then let it go at the top of your jump.',
+    closeType: 'hoops-hot-shot:close',
+  },
 };
 
 // Asked when the player walks onto the main ground.

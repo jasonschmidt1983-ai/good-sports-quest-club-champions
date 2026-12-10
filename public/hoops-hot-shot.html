@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hot Shot</title>
+<!-- Basketball shootout for Good Sports Quest. Five racks of five from five spots: jump, then release at the
+     top of your jump. The last ball in each rack is the money ball. Esc tells the game around it to close. -->
+<style>
+:root{color-scheme:dark;--bg:#0e1a10;--ink:#e8f3e2;--muted:#a9c2a8;--board:#123d23;--sun:#ffd23f;--red:#d72a2a;--orange:#e8742c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:600 16px/1.5 system-ui,sans-serif;overflow-x:clip}
+h1{font-family:Impact,"Arial Black",system-ui,sans-serif;font-weight:400}
+button{font:inherit}
+:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.wrap{max-width:980px;margin:0 auto;padding:12px max(3vw,10px) 20px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+h1{margin:0;font-size:clamp(26px,5vw,38px);line-height:1.05;letter-spacing:.5px}
+.sound{min-height:44px;padding:8px 16px;border-radius:999px;border:2px solid currentColor;background:transparent;color:var(--ink);cursor:pointer}
+.housing{background:var(--board);border-radius:22px;padding:12px;box-shadow:0 14px 40px #0003}
+.board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;color:#fff;margin-bottom:10px}
+.cell{background:#0a2a17;border-radius:10px;padding:6px 4px;text-align:center}
+.cell b{display:block;font-family:Impact,"Arial Black",sans-serif;font-weight:400;font-size:clamp(20px,4.4vw,32px);line-height:1.1;font-variant-numeric:tabular-nums}
+.cell span{font-size:12px;opacity:.85}
+.racks{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:-2px 0 10px}
+.rack{display:flex;gap:3px}
+.dot{width:20px;height:20px;border-radius:50%;background:#ffffff1f;display:grid;place-items:center;font-size:11px;font-weight:800;color:#222}
+.dot.money{outline:2px solid var(--sun);outline-offset:1px}
+.dot.in{background:var(--orange)}.dot.out{background:#ffffff40}
+.stage{position:relative;border-radius:14px;overflow:hidden;aspect-ratio:16/10;background:#7cc4f2;touch-action:manipulation;cursor:pointer}
+.stage:focus{outline:none}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.overlay{position:absolute;inset:0;display:grid;place-items:center;text-align:center;background:#0b2614b3;color:#fff;padding:20px}
+.overlay[hidden]{display:none}
+.panel{max-width:440px}
+.panel h2{font-family:Impact,"Arial Black",sans-serif;font-weight:400;font-size:clamp(32px,7vw,52px);line-height:1.05;margin:0 0 8px}
+.panel p{margin:0 0 16px;font-size:16px}
+.go{min-height:52px;padding:10px 30px;border:0;border-radius:999px;background:var(--sun);color:#1b2b12;font-family:Impact,"Arial Black",sans-serif;font-size:24px;cursor:pointer;box-shadow:0 5px 0 #b48c00}
+.go:active{transform:translateY(3px);box-shadow:0 2px 0 #b48c00}
+.help{display:flex;flex-wrap:wrap;gap:8px 18px;justify-content:center;margin-top:14px;color:var(--muted);font-size:15px}
+kbd{font:800 13px system-ui,sans-serif;border:2px solid currentColor;border-bottom-width:4px;border-radius:6px;padding:1px 7px}
+@media (max-width:600px){.stage{aspect-ratio:3/4}.cell span{font-size:11px}.housing{padding:8px;border-radius:16px}.dot{width:16px;height:16px}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="top">
+    <h1>Hot Shot</h1>
+    <button class="sound" id="sound" type="button" aria-pressed="true">Sound on</button>
+  </div>
+  <section class="housing" aria-label="Basketball shooting game">
+    <div class="board">
+      <div class="cell"><b id="pts">0</b><span>Points</span></div>
+      <div class="cell"><b id="made">0/0</b><span>Made</span></div>
+      <div class="cell"><b id="streak">0</b><span>Streak</span></div>
+      <div class="cell"><b id="best">0</b><span>Best</span></div>
+    </div>
+    <div class="racks" id="racks" aria-hidden="true"></div>
+    <div class="stage" id="stage" tabindex="-1" aria-label="Shoot. Press Space, Enter or tap to jump, then again to release at the top of your jump.">
+      <canvas id="cv"></canvas>
+      <div class="overlay" id="overlay">
+        <div class="panel">
+          <h2 id="ovTitle">Hot Shot!</h2>
+          <p id="ovText">Five racks of five from five spots. Tap to jump, then tap again to release at the top of your jump. The gold ball in each rack is worth two. Hit three in a row and you're on fire.</p>
+          <button class="go" id="start" type="button">Tip off</button>
+        </div>
+      </div>
+    </div>
+    <p class="help"><span><kbd>Space</kbd> or <kbd>Enter</kbd> or tap: jump, then shoot</span><span><kbd>Esc</kbd> back to the grounds</span></p>
+  </section>
+  <p class="sr" id="live" aria-live="polite"></p>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const cv = $('cv'), ctx = cv.getContext('2d'), stage = $('stage');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const RACKS = 5, PER = 5, TOTAL = RACKS * PER;
+  // Five spots, near to far. Further out: a shorter jump window and a narrower sweet spot.
+  const SPOTS = [{ name: 'the left block', d: 0.32 }, { name: 'the left elbow', d: 0.46 }, { name: 'the free-throw line', d: 0.52 }, { name: 'the right wing', d: 0.62 }, { name: 'the top of the key, for three', d: 0.74 }];
+  const S = { phase: 'idle', n: 0, pts: 0, made: 0, streak: 0, shots: [], jumpAt: 0, release: 0, shot: null, best: +(localStorage.getItem('gsq-hoops-best') || 0), sound: true };
+  window.__hoopsHotShot = S;
+  $('best').textContent = S.best;
+
+  let ac = null;
+  const audio = () => { if (!S.sound) return null; ac = ac || new (window.AudioContext || window.webkitAudioContext)(); return ac; };
+  const tone = (f0, f1, dur, vol, type = 'sine') => { const a = audio(); if (!a) return; const o = a.createOscillator(), g = a.createGain(); o.type = type; o.frequency.setValueAtTime(f0, a.currentTime); o.frequency.exponentialRampToValueAtTime(f1, a.currentTime + dur); g.gain.setValueAtTime(vol, a.currentTime); g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + dur); o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + dur + 0.02); };
+  const swish = () => { const a = audio(); if (!a) return; const len = a.sampleRate * 0.35, buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len); const s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain(); f.type = 'highpass'; f.frequency.value = 2500; g.gain.value = 0.3; s.buffer = buf; s.connect(f).connect(g).connect(a.destination); s.start(); };
+  const clang = () => tone(620, 380, 0.3, 0.25, 'triangle');
+  const bounce = () => tone(110, 60, 0.12, 0.4);
+  $('sound').onclick = () => { S.sound = !S.sound; $('sound').textContent = S.sound ? 'Sound on' : 'Sound off'; $('sound').setAttribute('aria-pressed', S.sound); };
+
+  const spot = () => SPOTS[Math.min(RACKS - 1, Math.floor(S.n / PER))];
+  const money = () => S.n % PER === PER - 1;
+  const onFire = () => S.streak >= 3;
+  const AIR = () => 900 - spot().d * 260; // jump time in ms
+  const ready = () => {
+    S.phase = 'ready'; S.shot = null;
+    if (S.n % PER === 0) say(`Rack ${S.n / PER + 1}, from ${spot().name}. Jump.`);
+  };
+  const jumpY = (now) => { const t = (now - S.jumpAt) / AIR(); return t >= 1 ? 0 : Math.sin(Math.PI * t); };
+
+  const press = () => {
+    const now = performance.now();
+    if (S.phase === 'ready') { S.phase = 'jump'; S.jumpAt = now; bounce(); return; }
+    if (S.phase === 'jump') shoot(now);
+  };
+  const shoot = (now) => {
+    const t = Math.min(1, (now - S.jumpAt) / AIR());
+    const err = Math.abs(t - 0.5);
+    const sweet = (0.11 - spot().d * 0.06) * (onFire() ? 1.35 : 1);
+    let k;
+    if (err < sweet) k = 'swish';
+    else if (err < sweet * 1.8) k = 'rattle';
+    else if (err < sweet * 2.7) k = 'rimout';
+    else k = t < 0.5 ? 'short' : 'long';
+    S.release = t; S.shot = { k, start: now, from: jumpY(now) };
+    S.phase = 'flight';
+  };
+  const land = () => {
+    const { k } = S.shot, inn = k === 'swish' || k === 'rattle';
+    const worth = (money() ? 2 : 1) * (onFire() && inn ? 2 : 1);
+    if (inn) { S.made++; S.pts += worth; S.streak++; k === 'swish' ? swish() : (clang(), swish()); }
+    else { S.streak = 0; k === 'rimout' ? clang() : bounce(); }
+    S.shots.push(inn ? 'in' : 'out'); S.n++;
+    const words = { swish: 'Swish!', rattle: 'In off the rim!', rimout: 'Rimmed out.', short: 'Too early: short.', long: 'Too late: long.' }[k];
+    say(`${words}${inn ? ` ${worth} point${worth > 1 ? 's' : ''}.` : ''}${S.streak === 3 && inn ? " You're on fire: double points!" : ''}`);
+    score();
+    S.phase = 'result';
+    setTimeout(() => { if (S.n >= TOTAL) end(); else ready(); }, reduce ? 500 : 900);
+  };
+  const score = () => {
+    $('pts').textContent = S.pts; $('made').textContent = `${S.made}/${S.n}`; $('streak').textContent = S.streak;
+    let html = '';
+    for (let r = 0; r < RACKS; r++) { html += '<span class="rack">'; for (let i = 0; i < PER; i++) { const j = r * PER + i; html += `<span class="dot ${i === PER - 1 ? 'money' : ''} ${S.shots[j] || ''}"></span>`; } html += '</span>'; }
+    $('racks').innerHTML = html;
+  };
+  const end = () => {
+    S.phase = 'over';
+    const newBest = S.pts > S.best;
+    if (newBest) { S.best = S.pts; localStorage.setItem('gsq-hoops-best', S.pts); $('best').textContent = S.pts; }
+    $('ovTitle').textContent = newBest ? 'New best!' : 'Final siren';
+    $('ovText').textContent = `${S.pts} points, ${S.made} of ${TOTAL} made.${newBest ? '' : ` Your best is ${S.best}.`}`;
+    $('start').textContent = 'Shoot again';
+    $('overlay').hidden = false; $('start').focus();
+    say(`Final siren. ${S.pts} points, ${S.made} of ${TOTAL} made.`);
+  };
+  const begin = () => { Object.assign(S, { n: 0, pts: 0, made: 0, streak: 0, shots: [] }); score(); $('overlay').hidden = true; stage.focus(); ready(); };
+  const say = (t) => { $('live').textContent = t; };
+
+  $('start').onclick = begin;
+  stage.addEventListener('pointerdown', (e) => { if (e.target === cv) { e.preventDefault(); press(); } });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && window.parent !== window) { e.preventDefault(); window.parent.postMessage({ type: 'hoops-hot-shot:close' }, '*'); return; }
+    if ((e.key === ' ' || e.key === 'Enter') && $('overlay').hidden) { e.preventDefault(); if (!e.repeat) press(); }
+  });
+
+  const size = () => { const r = stage.getBoundingClientRect(), d = Math.min(devicePixelRatio || 1, 2); cv.width = r.width * d; cv.height = r.height * d; };
+  new ResizeObserver(size).observe(stage); size();
+
+  // ---- Drawing: side on. The hoop is on the right; the shooter stands further left from further out.
+  const draw = (now) => {
+    const W = cv.width, H = cv.height, u = Math.min(W, H) / 100, floor = H * 0.8;
+    // Outdoor court: sky, trees, a cyclone fence, the court
+    let g = ctx.createLinearGradient(0, 0, 0, floor); g.addColorStop(0, '#5aa9e6'); g.addColorStop(1, '#d6ecf7');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, floor);
+    ctx.fillStyle = '#3f7a3a'; for (let i = 0; i < 9; i++) { ctx.beginPath(); ctx.arc((i + 0.3) * W / 8, floor - 22 * u, 9 * u + (i % 3) * 2 * u, 0, Math.PI * 2); ctx.fill(); }
+    ctx.strokeStyle = '#9aa7ad'; ctx.lineWidth = 0.25 * u; for (let x = -H; x < W; x += 3 * u) { ctx.beginPath(); ctx.moveTo(x, floor - 18 * u); ctx.lineTo(x + 18 * u, floor); ctx.stroke(); ctx.beginPath(); ctx.moveTo(x + 18 * u, floor - 18 * u); ctx.lineTo(x, floor); ctx.stroke(); }
+    ctx.fillStyle = '#7b8a90'; ctx.fillRect(0, floor - 18.5 * u, W, 0.8 * u);
+    g = ctx.createLinearGradient(0, floor, 0, H); g.addColorStop(0, '#d9692b'); g.addColorStop(1, '#b8521e');
+    ctx.fillStyle = g; ctx.fillRect(0, floor, W, H - floor);
+    ctx.fillStyle = '#ffffffcc'; ctx.fillRect(0, floor, W, 0.5 * u);
+
+    // Hoop: pole, arm, backboard, rim, net
+    const hx = W - 14 * u, rimY = floor - 44 * u, rimR = 5.2 * u;
+    ctx.fillStyle = '#56626a'; ctx.fillRect(hx + 7 * u, rimY - 6 * u, 1.8 * u, floor - rimY + 6 * u); ctx.fillRect(hx + 2.5 * u, rimY - 4 * u, 5 * u, 1.2 * u);
+    ctx.fillStyle = '#f4f4f0'; ctx.fillRect(hx + 1.4 * u, rimY - 15 * u, 1.4 * u, 20 * u);
+    ctx.fillStyle = '#e8742c'; ctx.fillRect(hx + 1.4 * u, rimY - 6 * u, 1.4 * u, 6 * u);
+    ctx.strokeStyle = '#f4f4f0'; ctx.lineWidth = 0.35 * u; for (let i = 0; i <= 4; i++) { ctx.beginPath(); ctx.moveTo(hx - rimR * 2 + i * rimR / 2, rimY); ctx.lineTo(hx - rimR * 1.6 + i * rimR / 2.6, rimY + 7 * u); ctx.stroke(); }
+    ctx.strokeStyle = '#e04a1a'; ctx.lineWidth = 0.9 * u; ctx.beginPath(); ctx.moveTo(hx - rimR * 2, rimY); ctx.lineTo(hx + 1.4 * u, rimY); ctx.stroke();
+    const rimFront = hx - rimR * 2, rimMid = hx - rimR;
+
+    // Shooter
+    const sx = W * (0.08 + (0.62 - spot().d * 0.62)), jy = S.phase === 'jump' ? jumpY(now) : S.phase === 'flight' && S.shot ? Math.max(0, S.shot.from - (now - S.shot.start) / 400) : 0;
+    const feet = floor - jy * 16 * u;
+    ctx.fillStyle = '#0003'; ctx.beginPath(); ctx.ellipse(sx, floor + 1 * u, (6 - jy * 3) * u, 1.2 * u, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#1f2b3a'; ctx.fillRect(sx - 3 * u, feet - 12 * u, 2.4 * u, 12 * u); ctx.fillRect(sx + 0.6 * u, feet - 12 * u, 2.4 * u, 12 * u);
+    ctx.fillStyle = onFire() ? '#d72a2a' : '#1f6b45'; ctx.beginPath(); ctx.roundRect(sx - 4 * u, feet - 26 * u, 8 * u, 15 * u, 2.5 * u); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = `900 ${4 * u}px Impact, "Arial Black", sans-serif`; ctx.textAlign = 'center'; ctx.fillText('23', sx, feet - 15.5 * u);
+    ctx.fillStyle = '#b9805e'; ctx.beginPath(); ctx.arc(sx, feet - 30 * u, 3.6 * u, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#b9805e'; ctx.lineWidth = 1.6 * u; ctx.lineCap = 'round';
+    const handX = sx + 3 * u, handY = feet - 36 * u;
+    if (S.phase !== 'flight' && S.phase !== 'result') { ctx.beginPath(); ctx.moveTo(sx + 2.6 * u, feet - 24 * u); ctx.lineTo(handX, handY); ctx.stroke(); }
+    else { ctx.beginPath(); ctx.moveTo(sx + 2.6 * u, feet - 24 * u); ctx.lineTo(sx + 6 * u, feet - 38 * u); ctx.stroke(); }
+
+    // Spot label and the jump meter: release in the gold band at the top of the jump.
+    ctx.fillStyle = '#0b2614cc'; ctx.beginPath(); ctx.roundRect(3 * u, 3 * u, 46 * u, 7 * u, 2 * u); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = `700 ${3.2 * u}px system-ui`; ctx.textAlign = 'left';
+    ctx.fillText(`Rack ${Math.min(RACKS, Math.floor(S.n / PER) + 1)} · ${money() ? 'money ball' : `ball ${S.n % PER + 1}`}`, 5 * u, 7.6 * u);
+    if (onFire()) { ctx.fillStyle = '#ffd23f'; ctx.font = `900 ${5 * u}px Impact, "Arial Black", sans-serif`; ctx.fillText('ON FIRE ×2', 3 * u, 16 * u); }
+    if (S.phase === 'jump' || S.phase === 'flight' || S.phase === 'result') {
+      const mx = 6 * u, my = H - 6 * u, mw = Math.min(W * 0.34, 40 * u), sweet = (0.11 - spot().d * 0.06) * (onFire() ? 1.35 : 1);
+      ctx.fillStyle = '#0b2614cc'; ctx.fillRect(mx - u, my - 4.5 * u, mw + 2 * u, 6 * u);
+      ctx.fillStyle = '#ffffff33'; ctx.fillRect(mx, my - 3.5 * u, mw, 4 * u);
+      ctx.fillStyle = '#ffd23f'; ctx.fillRect(mx + mw * (0.5 - sweet), my - 3.5 * u, mw * sweet * 2, 4 * u);
+      const t = S.phase === 'jump' ? Math.min(1, (now - S.jumpAt) / AIR()) : S.release;
+      ctx.fillStyle = '#fff'; ctx.fillRect(mx + mw * t - 0.4 * u, my - 5 * u, 0.8 * u, 7 * u);
+      if (S.phase === 'jump' && t >= 1) shoot(now); // came down without shooting: it's a late, flat shot
+    }
+
+    // The ball
+    let bx = handX + 1.5 * u, by = handY - 2.5 * u;
+    if (S.shot) {
+      const k = S.shot.k, dur = reduce ? 1 : 950, t = Math.min(1, (now - S.shot.start) / dur);
+      const tx = k === 'short' ? rimFront - 9 * u : k === 'long' ? hx + 3 * u : k === 'rimout' ? rimFront : rimMid;
+      const ty = k === 'short' ? rimY + 6 * u : rimY - 2 * u;
+      const peak = Math.min(by, ty) - 22 * u;
+      const x0 = handX + 1.5 * u, y0 = handY - 2.5 * u;
+      if (t < 0.8) { const p = t / 0.8; bx = x0 + (tx - x0) * p; by = (1 - p) * (1 - p) * y0 + 2 * (1 - p) * p * peak + p * p * ty; }
+      else {
+        const p = (t - 0.8) / 0.2, inn = k === 'swish' || k === 'rattle';
+        bx = tx + (inn ? 0 : k === 'rimout' ? -p * 10 * u : -p * 4 * u); by = ty + p * (inn ? 12 * u : 20 * u);
+        if (k === 'rattle') bx += Math.sin(p * 18) * u;
+      }
+      if (t >= 1 && S.phase === 'flight') land();
+    }
+    if (S.phase !== 'idle' && S.phase !== 'over') {
+      const r = 2.6 * u, gold = money();
+      ctx.fillStyle = gold ? '#f2c230' : '#e8742c'; ctx.beginPath(); ctx.arc(bx, by, r, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#3a1a08'; ctx.lineWidth = 0.3 * u; ctx.beginPath(); ctx.arc(bx, by, r, 0, Math.PI * 2); ctx.moveTo(bx - r, by); ctx.lineTo(bx + r, by); ctx.moveTo(bx, by - r); ctx.lineTo(bx, by + r); ctx.stroke();
+    }
+    // Rim front drawn last, so the ball drops through it
+    ctx.strokeStyle = '#e04a1a'; ctx.lineWidth = 0.9 * u; ctx.beginPath(); ctx.ellipse(rimMid, rimY, rimR, 1.1 * u, 0, 0, Math.PI); ctx.stroke();
+
+    if (S.phase === 'result' && S.shot) {
+      const k = S.shot.k, txt = { swish: 'SWISH!', rattle: 'IN!', rimout: 'RIMMED OUT', short: 'SHORT', long: 'LONG' }[k];
+      ctx.fillStyle = k === 'swish' || k === 'rattle' ? '#ffd23f' : '#ffffff';
+      ctx.font = `900 ${10 * u}px Impact, "Arial Black", sans-serif`; ctx.textAlign = 'center';
+      ctx.strokeStyle = '#0b2614'; ctx.lineWidth = 1.4 * u; ctx.lineJoin = 'round'; ctx.strokeText(txt, W * 0.45, H * 0.34); ctx.fillText(txt, W * 0.45, H * 0.34);
+    }
+    requestAnimationFrame(draw);
+  };
+  score(); requestAnimationFrame(draw);
+  setTimeout(() => $('start').focus(), 50);
+})();
+</script>
+</body>
+</html>
