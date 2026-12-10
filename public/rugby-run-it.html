@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Run It</title>
+<!-- Rugby for Good Sports Quest. Carry the ball up the field, step round the tacklers, and pass to your support
+     runner, but only backwards or flat: a forward pass gives the other team a scrum. Score a try over the line.
+     Esc tells the game around it to close. Nothing is fetched. -->
+<style>
+:root{color-scheme:dark;--bg:#0e1a10;--ink:#e8f3e2;--muted:#a9c2a8;--board:#123d23;--sun:#ffd23f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:600 16px/1.5 system-ui,sans-serif;overflow-x:clip}
+h1{font-family:Impact,"Arial Black",system-ui,sans-serif;font-weight:400}
+button{font:inherit}
+:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
+.wrap{max-width:980px;margin:0 auto;padding:12px max(3vw,10px) 20px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+h1{margin:0;font-size:clamp(26px,5vw,38px);line-height:1.05;letter-spacing:.5px}
+.sound{min-height:44px;padding:8px 16px;border-radius:999px;border:2px solid currentColor;background:transparent;color:var(--ink);cursor:pointer}
+.housing{background:var(--board);border-radius:22px;padding:12px;box-shadow:0 14px 40px #0003}
+.board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;color:#fff;margin-bottom:10px}
+.cell{background:#0a2a17;border-radius:10px;padding:6px 4px;text-align:center}
+.cell b{display:block;font-family:Impact,"Arial Black",sans-serif;font-weight:400;font-size:clamp(20px,4.4vw,32px);line-height:1.1;font-variant-numeric:tabular-nums}
+.cell span{font-size:12px;opacity:.85}
+.stage{position:relative;border-radius:14px;overflow:hidden;aspect-ratio:2/1.15;background:#2f7d3a;touch-action:none}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.overlay{position:absolute;inset:0;display:grid;place-items:center;text-align:center;background:#0b2614c4;color:#fff;padding:16px}
+.overlay[hidden]{display:none}
+.panel{max-width:480px}
+.panel h2{font-family:Impact,"Arial Black",sans-serif;font-weight:400;font-size:clamp(30px,7vw,50px);line-height:1.05;margin:0 0 8px}
+.panel p{margin:0 0 14px;font-size:15px}
+.go{min-height:52px;padding:10px 30px;border:0;border-radius:999px;background:var(--sun);color:#1b2b12;font-family:Impact,"Arial Black",sans-serif;font-size:24px;cursor:pointer;box-shadow:0 5px 0 #b48c00}
+.msg{min-height:48px;margin:10px 0 8px;padding:8px 12px;border-radius:10px;background:#0a2a17;color:#fff;font-size:15px;display:flex;align-items:center}
+.msg b{color:var(--sun);margin-right:6px}
+.pad{display:grid;grid-template-columns:1fr 1.3fr 1fr;gap:8px}
+.pad button{min-height:56px;border-radius:12px;border:2px solid #ffffff55;background:#0a2a17;color:#fff;font-weight:800;cursor:pointer;touch-action:none;user-select:none}
+.pad .pass{background:var(--sun);color:#1b2b12;border-color:var(--sun)}
+.pad button:disabled{opacity:.45;cursor:default}
+.help{display:flex;flex-wrap:wrap;gap:8px 18px;justify-content:center;margin-top:12px;color:var(--muted);font-size:15px}
+kbd{font:800 13px system-ui,sans-serif;border:2px solid currentColor;border-bottom-width:4px;border-radius:6px;padding:1px 7px}
+@media (max-width:600px){.housing{padding:8px;border-radius:16px}.cell span{font-size:11px}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="top">
+    <h1>Run It</h1>
+    <button class="sound" id="sound" type="button" aria-pressed="true">Sound on</button>
+  </div>
+  <section class="housing" aria-label="Rugby running game">
+    <div class="board">
+      <div class="cell"><b id="points">0</b><span>Points</span></div>
+      <div class="cell"><b id="play">1/6</b><span>Play</span></div>
+      <div class="cell"><b id="tries">0</b><span>Tries</span></div>
+      <div class="cell"><b id="best">0</b><span>Best</span></div>
+    </div>
+    <div class="stage" id="stage">
+      <canvas id="cv" aria-hidden="true"></canvas>
+      <div class="overlay" id="overlay">
+        <div class="panel">
+          <h2 id="ovTitle">Run it!</h2>
+          <p id="ovText">Six plays. Carry the ball over the try line for 5 points. Step up or down round the tacklers, and pass to your support runner before you're caught. Only pass backwards or flat: a forward pass gives the other team a scrum.</p>
+          <button class="go" id="start" type="button">Kick off</button>
+        </div>
+      </div>
+    </div>
+    <div class="msg" id="msg" aria-live="polite">Press Kick off to start.</div>
+    <div class="pad" role="group" aria-label="Controls">
+      <button type="button" id="up" aria-label="Step up">▲ Step up</button>
+      <button type="button" id="passBtn" class="pass">Pass</button>
+      <button type="button" id="down" aria-label="Step down">▼ Step down</button>
+    </div>
+    <p class="help"><span><kbd>↑</kbd> <kbd>↓</kbd> or drag: step</span><span><kbd>Space</kbd> pass</span><span><kbd>Esc</kbd> back to the grounds</span></p>
+  </section>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const cv = $('cv'), ctx = cv.getContext('2d'), stage = $('stage');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const PLAYS = 6, FIELD_W = 70, TRY = 100, RUN = 6.5, STEP = 10;
+  // World in metres: x along the field (try line at 100), y across it (touchlines at 0 and 70).
+  const S = { phase: 'idle', play: 0, points: 0, tries: 0, runner: null, sup: null, defs: [], ball: null, steer: 0, dragY: null, best: +(localStorage.getItem('gsq-rugby-best') || 0), sound: true };
+  window.__rugbyRunIt = S;
+  $('best').textContent = S.best;
+
+  let ac = null;
+  const audio = () => { if (!S.sound) return null; ac = ac || new (window.AudioContext || window.webkitAudioContext)(); return ac; };
+  const beep = (f, d, v = 0.25, type = 'sine') => { const a = audio(); if (!a) return; const o = a.createOscillator(), g = a.createGain(); o.type = type; o.frequency.value = f; g.gain.setValueAtTime(v, a.currentTime); g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + d); o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + d + 0.02); };
+  const whistle = () => beep(2100, 0.3, 0.16, 'square');
+  const thud = () => beep(90, 0.25, 0.4, 'triangle');
+  const cheer = () => { beep(660, 0.15); setTimeout(() => beep(880, 0.15), 110); setTimeout(() => beep(1100, 0.3), 220); };
+  $('sound').onclick = () => { S.sound = !S.sound; $('sound').textContent = S.sound ? 'Sound on' : 'Sound off'; $('sound').setAttribute('aria-pressed', S.sound); };
+  const say = (t) => { $('msg').innerHTML = t; };
+  const board = () => { $('points').textContent = S.points; $('play').textContent = `${Math.min(S.play + 1, PLAYS)}/${PLAYS}`; $('tries').textContent = S.tries; };
+
+  const setUp = () => {
+    const startX = S.play < 2 ? 55 : S.play < 4 ? 45 : 35;
+    const y = 20 + Math.random() * 30;
+    S.runner = { x: startX, y };
+    S.sup = { x: startX - 3, y: y + (y < 35 ? 9 : -9), dx: -3, surgeAt: performance.now() + 1500 + Math.random() * 1500, surgeEnd: 0 };
+    S.defs = [];
+    const n = 3 + Math.min(S.play, 4);
+    for (let i = 0; i < n; i++) {
+      S.defs.push({ x: startX + 14 + i * ((TRY - startX - 12) / n) + Math.random() * 4, y: 6 + Math.random() * (FIELD_W - 12), track: 2.6 + S.play * 0.45 + Math.random() * 1.2, beaten: false });
+    }
+    S.ball = null; S.steer = 0; S.phase = 'ready'; S.readyAt = performance.now();
+    say(`Play ${S.play + 1} of ${PLAYS}. Get ready…`); board(); buttons();
+    setTimeout(() => { if (S.phase === 'ready') { S.phase = 'play'; whistle(); say('Run it! Step round the tacklers, and pass before you\'re caught.'); buttons(); } }, reduce ? 500 : 1100);
+  };
+  const endPlay = (text, good) => {
+    S.phase = 'result'; say(text); buttons();
+    if (good) cheer(); else thud();
+    board();
+    setTimeout(() => { S.play++; board(); if (S.play >= PLAYS) end(); else setUp(); }, reduce ? 1000 : 1900);
+  };
+  const end = () => {
+    S.phase = 'over'; buttons();
+    const newBest = S.points > S.best;
+    if (newBest) { S.best = S.points; localStorage.setItem('gsq-rugby-best', S.points); $('best').textContent = S.points; }
+    $('ovTitle').textContent = newBest ? 'New best!' : 'Full time';
+    $('ovText').textContent = `${S.tries} tr${S.tries === 1 ? 'y' : 'ies'} for ${S.points} points from ${PLAYS} plays.${newBest ? '' : ` Your best is ${S.best}.`}`;
+    $('start').textContent = 'Play again';
+    $('overlay').hidden = false; $('start').focus();
+    say(`Full time. ${S.points} points.`);
+  };
+  const begin = () => { Object.assign(S, { play: 0, points: 0, tries: 0 }); $('overlay').hidden = true; setUp(); };
+  const supAhead = () => S.sup.x > S.runner.x + 0.3;
+  const pass = () => {
+    if (S.phase !== 'play') return;
+    const forward = supAhead();
+    S.ball = { from: { x: S.runner.x, y: S.runner.y }, to: { x: S.sup.x, y: S.sup.y }, start: performance.now(), forward };
+    S.phase = 'pass'; buttons();
+  };
+  const buttons = () => { const on = S.phase === 'play'; ['up', 'down', 'passBtn'].forEach((id) => { $(id).disabled = !on && S.phase !== 'ready'; }); };
+
+  // Steering: held keys, held buttons, or a drag on the field.
+  const held = new Set();
+  const steerFromHeld = () => { S.steer = (held.has('down') ? 1 : 0) - (held.has('up') ? 1 : 0); };
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && window.parent !== window) { e.preventDefault(); window.parent.postMessage({ type: 'rugby-run-it:close' }, '*'); return; }
+    if (S.phase === 'idle' || S.phase === 'over') return;
+    if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') { e.preventDefault(); held.add('up'); steerFromHeld(); }
+    else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') { e.preventDefault(); held.add('down'); steerFromHeld(); }
+    else if (e.key === ' ' || e.key === 'Enter' || e.key === 'p' || e.key === 'P') { e.preventDefault(); pass(); }
+  });
+  document.addEventListener('keyup', (e) => {
+    if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') held.delete('up');
+    if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') held.delete('down');
+    steerFromHeld();
+  });
+  [['up', 'up'], ['down', 'down']].forEach(([id, k]) => {
+    const b = $(id);
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); held.add(k); steerFromHeld(); });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach((t) => b.addEventListener(t, () => { held.delete(k); steerFromHeld(); }));
+  });
+  $('passBtn').addEventListener('click', pass);
+  const toWorldY = (e) => { const r = cv.getBoundingClientRect(), g = geo(); return ((e.clientY - r.top) * (cv.height / r.height) - g.m) / g.h * FIELD_W; };
+  cv.addEventListener('pointerdown', (e) => { if (S.phase === 'play' || S.phase === 'ready') { S.dragY = toWorldY(e); cv.setPointerCapture(e.pointerId); } });
+  cv.addEventListener('pointermove', (e) => { if (S.dragY !== null) S.dragY = toWorldY(e); });
+  ['pointerup', 'pointercancel'].forEach((t) => cv.addEventListener(t, () => { S.dragY = null; }));
+  $('start').onclick = begin;
+
+  const size = () => { const r = stage.getBoundingClientRect(), d = Math.min(devicePixelRatio || 1, 2); cv.width = r.width * d; cv.height = r.height * d; };
+  new ResizeObserver(size).observe(stage); size();
+  const VIEW = 40; // metres of field shown, the runner a third of the way in
+  const geo = () => { const W = cv.width, H = cv.height, m = H * 0.04, h = H - m * 2; return { W, H, m, h }; };
+
+  let last = performance.now();
+  const frame = (now) => {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const { W, H, m, h } = geo();
+    const u = Math.min(W, H) / 100 * (cv.getBoundingClientRect().width < 520 ? 1.6 : 1);
+    const R = S.runner;
+
+    if (S.phase === 'play' && R) {
+      R.x += RUN * dt;
+      if (S.dragY !== null) R.y += Math.sign(S.dragY - R.y) * Math.min(Math.abs(S.dragY - R.y), STEP * dt);
+      else R.y += S.steer * STEP * dt;
+      R.y = Math.max(2, Math.min(FIELD_W - 2, R.y));
+      // Support runner: mostly a step behind; sometimes they over-run you, and passing then is a forward pass.
+      const sp = S.sup;
+      if (now > sp.surgeAt && !sp.surgeEnd) { sp.surgeEnd = now + 1100 + Math.random() * 700; }
+      if (sp.surgeEnd && now > sp.surgeEnd) { sp.surgeEnd = 0; sp.surgeAt = now + 1600 + Math.random() * 2000; }
+      const wantDx = sp.surgeEnd ? 2.6 : -2.6;
+      sp.dx += (wantDx - sp.dx) * Math.min(1, dt * 2.2);
+      sp.x = R.x + sp.dx;
+      const side = sp.y >= R.y ? 1 : -1, wantY = Math.max(3, Math.min(FIELD_W - 3, R.y + side * 9));
+      sp.y += (wantY - sp.y) * Math.min(1, dt * 3);
+      if (Math.abs(sp.y - R.y) < 4) sp.y = R.y + (R.y < 35 ? 9 : -9);
+      // Tacklers come up in a line and close on whoever has the ball.
+      for (const d of S.defs) {
+        if (d.beaten) continue;
+        d.x -= 2.2 * dt;
+        const dy = R.y - d.y; d.y += Math.sign(dy) * Math.min(Math.abs(dy), d.track * dt);
+        if (d.x < R.x - 1.6) { d.beaten = true; continue; }
+        if (Math.hypot(d.x - R.x, (d.y - R.y) * 0.9) < 1.7) { endPlay('Tackled! Pass before they reach you, or step round them.', false); break; }
+      }
+      if (S.phase === 'play' && R.x >= TRY + 1) { S.tries++; S.points += 5; endPlay('<b>Try!</b> 5 points.', true); }
+    }
+    if (S.phase === 'pass' && S.ball) {
+      const b = S.ball, t = Math.min(1, (now - b.start) / (reduce ? 60 : 260));
+      R.x += RUN * dt * 0.6; S.sup.x += RUN * dt * 0.6; b.to.x += RUN * dt * 0.6;
+      if (t >= 1) {
+        S.ball = null;
+        if (b.forward) endPlay('Forward pass! The ball must go backwards or flat. Scrum to the other team.', false);
+        else {
+          const old = { x: R.x, y: R.y };
+          S.runner = { x: S.sup.x, y: S.sup.y };
+          S.sup = { x: old.x - 2, y: old.y, dx: -2.6, surgeAt: now + 1400 + Math.random() * 1600, surgeEnd: 0 };
+          S.phase = 'play'; beep(330, 0.07, 0.3); say('Nice pass. Keep going!'); buttons();
+        }
+      }
+    }
+
+    // Draw: camera follows the ball carrier.
+    const cam = (R ? R.x : 50) - VIEW / 3, ppm = W / VIEW;
+    const X = (x) => (x - cam) * ppm, Y = (y) => m + (y / FIELD_W) * h;
+    for (let x = Math.floor(cam / 5) * 5; x < cam + VIEW + 5; x += 5) { ctx.fillStyle = (x / 5) % 2 ? '#2f7d3a' : '#348841'; ctx.fillRect(X(x), 0, 5 * ppm + 1, H); }
+    ctx.fillStyle = '#2a6f33'; ctx.fillRect(X(TRY), 0, 10 * ppm, H);
+    ctx.fillStyle = '#1e4f25'; ctx.fillRect(X(TRY + 10), 0, W, H);
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 0.45 * u;
+    ctx.beginPath(); ctx.moveTo(0, Y(0)); ctx.lineTo(W, Y(0)); ctx.moveTo(0, Y(FIELD_W)); ctx.lineTo(W, Y(FIELD_W)); ctx.stroke();
+    ctx.font = `800 ${2.6 * u}px system-ui`; ctx.textAlign = 'center'; ctx.fillStyle = '#ffffffcc';
+    [[50, 'HALFWAY'], [78, '22'], [TRY, 'TRY LINE'], [TRY + 10, '']].forEach(([x, label]) => {
+      ctx.lineWidth = (x === TRY ? 0.8 : 0.45) * u; ctx.beginPath(); ctx.moveTo(X(x), Y(0)); ctx.lineTo(X(x), Y(FIELD_W)); ctx.stroke();
+      if (label && X(x) > 0 && X(x) < W) ctx.fillText(label, Math.max(8 * u, Math.min(W - 8 * u, X(x))), Y(FIELD_W) + m * 0.75);
+    });
+    ctx.setLineDash([1.4 * u, 1.4 * u]); [40, 60].forEach((x) => { ctx.beginPath(); ctx.moveTo(X(x), Y(0)); ctx.lineTo(X(x), Y(FIELD_W)); ctx.stroke(); }); ctx.setLineDash([]);
+    // H posts on the try line, seen from above: two uprights and the crossbar.
+    ctx.strokeStyle = '#f4f4f0'; ctx.lineWidth = 0.7 * u; ctx.beginPath(); ctx.moveTo(X(TRY), Y(32.2)); ctx.lineTo(X(TRY), Y(37.8)); ctx.stroke();
+    [32.2, 37.8].forEach((y) => { ctx.fillStyle = '#f4f4f0'; ctx.beginPath(); ctx.arc(X(TRY), Y(y), 1 * u, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#d72a2a'; ctx.beginPath(); ctx.arc(X(TRY), Y(y), 0.55 * u, 0, Math.PI * 2); ctx.fill(); });
+
+    const person = (x, y, body, ring, label) => {
+      ctx.fillStyle = '#0003'; ctx.beginPath(); ctx.ellipse(X(x) + 0.5 * u, Y(y) + 0.7 * u, 3 * u, 2.2 * u, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = body; ctx.beginPath(); ctx.arc(X(x), Y(y), 2.7 * u, 0, Math.PI * 2); ctx.fill();
+      if (ring) { ctx.strokeStyle = ring; ctx.lineWidth = 0.7 * u; ctx.beginPath(); ctx.arc(X(x), Y(y), 3.6 * u, 0, Math.PI * 2); ctx.stroke(); }
+      if (label) { ctx.fillStyle = '#fff'; ctx.font = `900 ${2.1 * u}px system-ui`; ctx.textAlign = 'center'; ctx.fillText(label, X(x), Y(y) + 0.8 * u); }
+    };
+    for (const d of S.defs) person(d.x, d.y, d.beaten ? '#6b3a3a' : '#b02a2a', null, '');
+    if (S.sup && R) {
+      const ahead = supAhead();
+      // A dashed line straight across from the ball carrier: the "flat" line a pass must not go past.
+      ctx.strokeStyle = '#ffffff66'; ctx.lineWidth = 0.35 * u; ctx.setLineDash([0.9 * u, 0.9 * u]); ctx.beginPath(); ctx.moveTo(X(R.x), Y(0)); ctx.lineTo(X(R.x), Y(FIELD_W)); ctx.stroke(); ctx.setLineDash([]);
+      person(S.sup.x, S.sup.y, '#1f5fae', ahead ? '#ff6b6b' : '#69db7c', '');
+      ctx.fillStyle = ahead ? '#ffa8a8' : '#b2f2bb'; ctx.font = `800 ${2.2 * u}px system-ui`; ctx.textAlign = 'center';
+      ctx.fillText(ahead ? 'AHEAD' : 'SUPPORT', X(S.sup.x), Y(S.sup.y) - 4.6 * u);
+    }
+    if (R) person(R.x, R.y, '#1f5fae', '#ffd23f', '');
+    // Ball
+    let bx, by;
+    if (S.ball) { const b = S.ball, t = Math.min(1, (now - b.start) / (reduce ? 60 : 260)); bx = b.from.x + (b.to.x - b.from.x) * t; by = b.from.y + (b.to.y - b.from.y) * t; }
+    else if (R && S.phase !== 'idle') { bx = R.x + 0.9; by = R.y; }
+    if (bx !== undefined) { ctx.fillStyle = '#eee8d6'; ctx.beginPath(); ctx.ellipse(X(bx), Y(by), 1.5 * u, 1 * u, 0.3, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#8a7f63'; ctx.lineWidth = 0.25 * u; ctx.stroke(); }
+    // Distance to go
+    if (R && (S.phase === 'play' || S.phase === 'ready')) { const togo = Math.max(0, Math.ceil(TRY - R.x)); ctx.fillStyle = '#0b2614cc'; ctx.fillRect(W - 22 * u, m * 0.2, 21 * u, 5 * u); ctx.fillStyle = '#fff'; ctx.font = `800 ${2.6 * u}px system-ui`; ctx.textAlign = 'center'; ctx.fillText(`${togo} m to go`, W - 11.5 * u, m * 0.2 + 3.5 * u); }
+    requestAnimationFrame(frame);
+  };
+  setUp(); S.phase = 'idle'; buttons(); board(); say('Press Kick off to start.');
+  requestAnimationFrame(frame);
+  setTimeout(() => $('start').focus(), 50);
+})();
+</script>
+</body>
+</html>
