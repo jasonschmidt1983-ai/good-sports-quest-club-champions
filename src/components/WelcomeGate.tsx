@@ -128,14 +128,14 @@ export function WelcomeGate({ nextStep, onClose, onOpenList, sport, onPickSport 
         </div>
 
         {'sports' in cards[card] && (
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2" role="group" aria-label="Club sport">
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Club sport">
             {SPORTS.map((s) => (
               <button
                 key={s.code}
                 type="button"
                 aria-pressed={picked.code === s.code}
                 onClick={() => { sounds.playSelectSound(); onPickSport(s.label); }}
-                className={`min-h-11 px-2 text-base font-bold rounded-lg border-2 ${picked.code === s.code ? 'bg-emerald-500 text-slate-950 border-emerald-300' : 'bg-slate-800 text-slate-100 border-slate-600 hover:bg-slate-700'}`}
+                className={`min-h-11 min-w-0 flex-[1_1_30%] px-2 text-base font-bold rounded-lg border-2 ${picked.code === s.code ? 'bg-emerald-500 text-slate-950 border-emerald-300' : 'bg-slate-800 text-slate-100 border-slate-600 hover:bg-slate-700'}`}
               >
                 {s.label}
               </button>

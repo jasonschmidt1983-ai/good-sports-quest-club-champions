@@ -573,6 +573,45 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
         place(box(0.02, 0.18, 0.24, red), fx, 0.6, fz + 0.12);
       });
       fieldSparse = (x, z) => Math.abs(x - ovalX) < pw / 2 && Math.abs(z - ovalZ) < pd / 2;
+    } else if (sport === 'soccer') {
+      // 105 m by 68 m: halfway line, centre circle, penalty and goal areas, penalty spots and arcs.
+      const pw = ovalW - 0.3, pd = pw * 0.65;
+      const pitch = tex(640, 416, (g, w, h) => {
+        grassStripes(g, w, h, true);
+        const m = 5, W = w - m * 2, H = h - m * 2, sx = W / 105, cy = h / 2;
+        g.strokeStyle = LINE; g.lineWidth = 4; g.strokeRect(m, m, W, H);
+        g.beginPath(); g.moveTo(w / 2, m); g.lineTo(w / 2, h - m); g.stroke();
+        g.beginPath(); g.arc(w / 2, cy, 9.15 * sx, 0, Math.PI * 2); g.stroke();
+        g.fillStyle = LINE;
+        [[m, 1], [w - m, -1]].forEach(([x0, dir]) => {
+          g.strokeRect(dir > 0 ? x0 : x0 - 16.5 * sx, cy - 20.16 * sx, 16.5 * sx, 40.32 * sx);
+          g.strokeRect(dir > 0 ? x0 : x0 - 5.5 * sx, cy - 9.16 * sx, 5.5 * sx, 18.32 * sx);
+          const spot = x0 + dir * 11 * sx;
+          g.beginPath(); g.arc(spot, cy, 3, 0, Math.PI * 2); g.fill();
+          const a = Math.acos(5.5 / 9.15);
+          g.beginPath(); g.arc(spot, cy, 9.15 * sx, dir > 0 ? -a : Math.PI - a, dir > 0 ? a : Math.PI + a); g.stroke();
+        });
+        g.beginPath(); g.arc(w / 2, cy, 3, 0, Math.PI * 2); g.fill();
+      });
+      flat(pw, pd, lam({ map: pitch }), ovalX, 0.02, ovalZ);
+      // A goal at each end: white frame, a see-through net behind it.
+      const net = lam({ color: 0xffffff, transparent: true, opacity: 0.35, side: THREE.DoubleSide });
+      const gw = 1.1, gh = 0.6, gd = 0.45;
+      [[-1, ovalX - pw / 2 + 0.05], [1, ovalX + pw / 2 - 0.05]].forEach(([dir, gx]) => {
+        [-gw / 2, gw / 2].forEach((dz) => place(cyl(0.035, 0.035, gh, white), gx, gh / 2, ovalZ + dz));
+        place(box(0.07, 0.07, gw + 0.07, white), gx, gh, ovalZ);
+        const back = gx + dir * gd;
+        place(box(0.01, gh, gw, net), back, gh / 2, ovalZ).userData.noOutline = true;
+        place(box(gd, 0.01, gw, net), gx + (dir * gd) / 2, gh, ovalZ).userData.noOutline = true;
+        [-gw / 2, gw / 2].forEach((dz) => { place(box(gd, gh, 0.01, net), gx + (dir * gd) / 2, gh / 2, ovalZ + dz).userData.noOutline = true; });
+      });
+      // Corner flags.
+      [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => {
+        const fx = ovalX + sx * (pw / 2 - 0.05), fz = ovalZ + sz * (pd / 2 - 0.05);
+        place(cyl(0.02, 0.02, 0.6, white), fx, 0.3, fz);
+        place(box(0.02, 0.16, 0.22, red), fx, 0.52, fz + 0.11);
+      });
+      fieldSparse = (x, z) => Math.abs(x - ovalX) < pw / 2 && Math.abs(z - ovalZ) < pd / 2;
     } else {
       // Two courts side by side down the ground, on a sealed apron.
       const w = ovalW - 0.8, d = sport === 'netball' ? w / 2 : w * 0.53, gap = 0.6;
@@ -867,11 +906,11 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
 
     // Coach Reuben and Alex kick or pass the club's ball to each other on the main ground.
     const kickers = ['npc_coach_marcus', 'npc_sam_grounds'].map((id) => npcs.find((n) => n.npc.id === id));
-    const ballColour = { afl: 0x9a3b1f, cricket: 0xc8241f, rugby: 0xeee8d6, netball: 0xf3e26a, basketball: 0xd9692b }[sport];
+    const ballColour = { afl: 0x9a3b1f, cricket: 0xc8241f, rugby: 0xeee8d6, soccer: 0xf4f4f0, netball: 0xf3e26a, basketball: 0xd9692b }[sport];
     const oblong = sport === 'afl' || sport === 'rugby';
     const footy = place(new THREE.Mesh(new THREE.SphereGeometry(oblong ? 0.13 : sport === 'cricket' ? 0.07 : 0.12, 12, 10), lam({ color: ballColour })), 0, 0.15, 0);
     if (oblong) footy.scale.set(sport === 'rugby' ? 1.5 : 1.45, 1, 1);
-    const arc = oblong ? 2.6 : sport === 'cricket' ? 1.6 : 0.9, handY = oblong ? 0.15 : 1.0;
+    const arc = oblong ? 2.6 : sport === 'cricket' ? 1.6 : sport === 'soccer' ? 0.35 : 0.9, handY = oblong || sport === 'soccer' ? 0.15 : 1.0;
     const [ka, kb] = kickers;
     if (ka && kb) {
       ka.baseYaw = Math.atan2(kb.mesh.position.x - ka.mesh.position.x, kb.mesh.position.z - ka.mesh.position.z);
