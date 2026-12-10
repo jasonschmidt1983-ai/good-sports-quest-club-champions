@@ -628,9 +628,9 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
     for (let r = 2; r < 14; r++) if (collision[r]?.[20] === 1) for (let i = 0; i < 4; i++) pickets.push([20.5, r + 0.125 + i * 0.25, true]);
     for (let c = 20; c < 32; c++) for (let i = 0; i < 4; i++) pickets.push([c + 0.125 + i * 0.25, 2.05, false]);
     for (let r = 2; r < 14; r++) for (let i = 0; i < 4; i++) pickets.push([31.95, r + 0.125 + i * 0.25, true]);
-    // Junior fence (around the netball court), from its solid tiles.
+    // Junior fence (around the court), from its solid edge tiles. Solid tiles inside are the court's goal posts, not fence.
     for (let r = 17; r <= 22; r++) for (let c = 1; c <= 10; c++) {
-      if (collision[r]?.[c] !== 1) continue;
+      if (collision[r]?.[c] !== 1 || (r !== 17 && r !== 22 && c !== 1 && c !== 10)) continue;
       const vertical = c === 1 || c === 10;
       for (let i = 0; i < 4; i++) pickets.push(vertical ? [tc(c), r + 0.125 + i * 0.25, true] : [c + 0.125 + i * 0.25, tc(r), false]);
     }
