@@ -536,6 +536,9 @@ export default function App() {
               badgesEarned={badgesEarnedCount}
               badgesTotal={trainingModules.length}
               badgeNpcId={medalNpcId}
+              sport={clubProfile.sport}
+              clubName={clubProfile.name}
+              onPickSport={(label) => setClubProfile((prev) => ({ ...prev, sport: label }))}
               isMuted={isMuted}
               onToggleMute={() => setIsMuted(sounds.toggleMute())}
             />

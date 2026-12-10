@@ -3,6 +3,7 @@ import { GOOD_SPORTS_QUESTIONS, NPCS, TRAINING_MODULES } from '../data/goodSport
 import { Award } from 'lucide-react';
 import { BADGE_ICONS } from './BadgePopup';
 import { KeyHint } from './KeyHint';
+import { SPORTS, sportOf } from './sports';
 import { sounds } from '../utils/audio';
 import { NextStep } from './next-step';
 
@@ -21,6 +22,8 @@ interface WelcomeGateProps {
   nextStep: NextStep | null;
   onClose: () => void;
   onOpenList: () => void;
+  sport: string;
+  onPickSport: (label: string) => void;
 }
 
 // Real game content, so players see the work before they're asked to do it:
@@ -34,7 +37,8 @@ function samplesFor(nextStep: NextStep | null) {
 }
 
 // Four short speech cards at the club gate. Enter or Space goes on, Escape skips. Shown once, then remembered.
-export function WelcomeGate({ nextStep, onClose, onOpenList }: WelcomeGateProps) {
+export function WelcomeGate({ nextStep, onClose, onOpenList, sport, onPickSport }: WelcomeGateProps) {
+  const picked = sportOf(sport);
   const samples = samplesFor(nextStep);
   const BadgeIcon = BADGE_ICONS[samples.badge.badgeIcon] ?? Award;
   const [card, setCard] = useState(0);
@@ -42,6 +46,11 @@ export function WelcomeGate({ nextStep, onClose, onOpenList }: WelcomeGateProps)
   const primaryRef = useRef<HTMLButtonElement>(null);
 
   const cards = [
+    {
+      title: "Pick your club's sport",
+      text: 'The 3D club changes to match: the field, the goals and the ball. You can change it later in Settings.',
+      sports: true,
+    },
     {
       title: "G'day, welcome to the club!",
       text: `I'm ${host?.name ?? 'Alex'}, the groundskeeper. Your club is working towards Good Sports accreditation. Walk the grounds, chat with the team, answer their questions and earn six training badges.`,
@@ -117,6 +126,23 @@ export function WelcomeGate({ nextStep, onClose, onOpenList }: WelcomeGateProps)
           <h2 id="welcome-title" className="text-lg font-bold mb-1.5">{cards[card].title}</h2>
           <p id="welcome-text" className="text-base leading-relaxed">{cards[card].text}</p>
         </div>
+
+        {'sports' in cards[card] && (
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Club sport">
+            {SPORTS.map((s) => (
+              <button
+                key={s.code}
+                type="button"
+                aria-pressed={picked.code === s.code}
+                onClick={() => { sounds.playSelectSound(); onPickSport(s.label); }}
+                className={`min-h-11 min-w-0 flex-[1_1_30%] px-2 text-base font-bold rounded-lg border-2 ${picked.code === s.code ? 'bg-emerald-500 text-slate-950 border-emerald-300' : 'bg-slate-800 text-slate-100 border-slate-600 hover:bg-slate-700'}`}
+              >
+                {s.label}
+              </button>
+            ))}
+            <p className="col-span-2 sm:col-span-5 text-sm text-slate-300" aria-live="polite">{picked.label}: {picked.field.toLowerCase()}.</p>
+          </div>
+        )}
 
         {'samples' in cards[card] && (
           <ul className="grid gap-2 sm:grid-cols-3" aria-label="Examples from the game">

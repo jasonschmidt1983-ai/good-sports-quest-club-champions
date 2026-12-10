@@ -1,6 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
+import type { SportCode } from './sports';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { NPCS } from '../data/goodSportsQuestions';
 import type { NPC, PlayerPosition } from '../types/game';
 import {
@@ -16,6 +22,8 @@ export interface ClubScene3DProps {
   nearbyNPC: NPC | null;
   npcCompletionMap: Record<string, { total: number; completed: number }>;
   badgeNpcId?: string | null; // the teammate holding up a badge you just earned
+  sport: SportCode; // builds the main field, posts and ball
+  clubName: string; // on the clubhouse sign and the arrival banner
   collision: number[][];
   quarter: number; // 0 = camera south of the player, 1 = east, 2 = north, 3 = west
   zoom: number;
@@ -83,7 +91,7 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
       const c = document.createElement('canvas'); c.width = 2; c.height = 256;
       const g = c.getContext('2d') as CanvasRenderingContext2D;
       const grad = g.createLinearGradient(0, 0, 0, 256);
-      grad.addColorStop(0, '#3f86c9'); grad.addColorStop(0.65, '#8fc0e2'); grad.addColorStop(1, '#bcdcef');
+      grad.addColorStop(0, '#2f78c4'); grad.addColorStop(0.55, '#86bde3'); grad.addColorStop(0.85, '#cfe3ee'); grad.addColorStop(1, '#f3e2c2');
       g.fillStyle = grad; g.fillRect(0, 0, 2, 256);
       const sky = new THREE.CanvasTexture(c); sky.colorSpace = THREE.SRGBColorSpace;
       scene.background = sky;
@@ -101,6 +109,22 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
     sun.shadow.bias = -0.0008;
     sun.shadow.normalBias = 0.03;
     scene.add(sun, sun.target);
+    // The sun's glow, far off in the direction the light comes from; it never fogs out.
+    {
+      const c = document.createElement('canvas'); c.width = c.height = 128;
+      const g = c.getContext('2d') as CanvasRenderingContext2D;
+      const rg = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+      rg.addColorStop(0, 'rgba(255,250,228,1)'); rg.addColorStop(0.12, 'rgba(255,240,200,0.95)');
+      rg.addColorStop(0.35, 'rgba(255,214,150,0.35)'); rg.addColorStop(1, 'rgba(255,200,140,0)');
+      g.fillStyle = rg; g.fillRect(0, 0, 128, 128);
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+      const m = new THREE.SpriteMaterial({ map: t, fog: false, depthWrite: false, transparent: true, blending: THREE.AdditiveBlending });
+      const glow = new THREE.Sprite(m);
+      glow.position.copy(sun.position).sub(sun.target.position).normalize().multiplyScalar(95).add(sun.target.position);
+      glow.scale.setScalar(46);
+      scene.add(glow);
+      sun.userData.glowParts = [t, m];
+    }
     const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 140);
     const disposables: { dispose: () => void }[] = [];
 
@@ -140,7 +164,11 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
     const signTexture = (text: string, bg = '#13212d', fg = '#ffffff', w = 256, h = 44) => tex(w, h, (g) => {
       g.fillStyle = bg; g.fillRect(0, 0, w, h);
       g.fillStyle = '#c99a3e'; g.fillRect(0, 0, w, 3); g.fillRect(0, h - 3, w, 3);
-      g.fillStyle = fg; g.font = '800 20px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      // Shrink the type until the whole name fits, so any club name reads on the sign.
+      let size = Math.round(h * 0.46);
+      g.font = `800 ${size}px system-ui, sans-serif`;
+      while (size > 8 && g.measureText(text).width > w - h * 0.5) { size -= 1; g.font = `800 ${size}px system-ui, sans-serif`; }
+      g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillText(text, w / 2, h / 2 + 1);
     });
 
@@ -222,7 +250,7 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
       // The roofs fade away to show the rooms inside, so they must not leave them in shade either.
       roof.userData.noShadow = true; cr.userData.noShadow = true;
     }
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(5, 0.9), lam({ map: signTexture('WATTLE VALLEY ROVERS', '#1f6b45', '#ffffff', 320, 52) }));
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(5, 0.9), lam({ map: signTexture((latest.current.clubName || 'Our club').toUpperCase(), '#1f6b45', '#ffffff', 640, 104) }));
     occl(place(sign, 11.5, WALL_H + 0.45, 16.03));
     const glow = lam({ color: 0xffd98a, emissive: 0xffb347, emissiveIntensity: 0.5 });
     [[4, 16.02], [7, 16.02], [16, 16.02], [18, 16.02]].forEach(([x, z]) => occl(place(box(1.1, 0.7, 0.05, glow), x, 1.3, z)));
@@ -385,35 +413,215 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
     for (let c = 12; c <= 15; c++) panel(0.55, 0.6, jersey, tc(c), 1.05, 18.39, 'north');
     framed(0.5, 0.5, tex(48, 48, (g, w, h) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); g.fillStyle = '#1f9a5a'; g.fillRect(19, 8, 10, 32); g.fillRect(8, 19, 32, 10); }), 11.97 + 0.06, 1.35, 19.5, 'west');
 
-    // ---------- Senior oval ----------
+    // ---------- Main field: built for the club's sport ----------
+    const sport = latest.current.sport;
     const ovalW = SENIOR_PITCH.w / T, ovalD = SENIOR_PITCH.h / T;
     const ovalX = SENIOR_PITCH.centerX / T, ovalZ = SENIOR_PITCH.centerY / T;
-    const ovalTex = tex(512, 512, (g, w, h) => {
-      const cx = w / 2, cy = h / 2, rx = w / 2 - 4, ry = h / 2 - 22;
-      g.save(); g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); g.clip();
-      g.fillStyle = '#5aa64a'; g.fillRect(0, 0, w, h);
-      for (let y = 0; y < h; y += 52) { g.fillStyle = '#64b052'; g.fillRect(0, y, w, 26); }
-      for (let i = 0; i < 900; i++) { g.fillStyle = i % 2 ? '#52983f' : '#6cb957'; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
-      g.strokeStyle = '#f7f3e3'; g.lineWidth = 4;
-      g.beginPath(); g.arc(0, cy, rx * 0.6, -Math.PI / 2, Math.PI / 2); g.stroke();
-      g.beginPath(); g.arc(w, cy, rx * 0.6, Math.PI / 2, Math.PI * 1.5); g.stroke();
-      g.restore();
-      g.strokeStyle = '#f7f3e3'; g.lineWidth = 6;
-      g.beginPath(); g.ellipse(cx, cy, rx - 3, ry - 3, 0, 0, Math.PI * 2); g.stroke();
-      g.lineWidth = 4;
-      g.strokeRect(cx - 62, cy - 62, 124, 124);
-      g.beginPath(); g.arc(cx, cy, 24, 0, Math.PI * 2); g.stroke();
-      g.beginPath(); g.arc(cx, cy, 7, 0, Math.PI * 2); g.stroke();
-      g.strokeRect(6, cy - 18, 26, 36); g.strokeRect(w - 32, cy - 18, 26, 36);
-    });
-    flat(ovalW, ovalD, lam({ map: ovalTex, transparent: true }), ovalX, 0.02, ovalZ);
     const white = lam({ color: 0xf4f1e6 }), red = lam({ color: 0xc8392d }), blue = lam({ color: 0x2c64b0 });
-    [SENIOR_PITCH.x / T + 0.15, SENIOR_PITCH.right / T - 0.15].forEach((px) => {
-      [[-1.05, 2.3], [-0.35, 3.4], [0.35, 3.4], [1.05, 2.3]].forEach(([dz, hgt]) => {
-        place(cyl(0.05, 0.06, hgt, white), px, hgt / 2, ovalZ + dz);
-        place(cyl(0.11, 0.11, 0.5, hgt > 3 ? red : blue), px, 0.25, ovalZ + dz);
+    const grey = lam({ color: 0xc9cfd4 }), orange = lam({ color: 0xf08a3c });
+    const LINE = '#f7f3e3';
+    const grassStripes = (g: CanvasRenderingContext2D, w: number, h: number, vertical = false) => {
+      g.fillStyle = '#5aa64a'; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < (vertical ? w : h); i += 52) { g.fillStyle = '#64b052'; vertical ? g.fillRect(i, 0, 26, h) : g.fillRect(0, i, w, 26); }
+      for (let i = 0; i < 900; i++) { g.fillStyle = i % 2 ? '#52983f' : '#6cb957'; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+    };
+    // Court markings, drawn to the real proportions of each court.
+    const netballTex = () => tex(512, 256, (g, W, H) => {
+      g.fillStyle = '#2f6c8c'; g.fillRect(0, 0, W, H);
+      for (let i = 0; i < 500; i++) { g.fillStyle = i % 2 ? '#3a7a9b' : '#285d7a'; g.fillRect(Math.random() * W, Math.random() * H, 2, 2); }
+      g.strokeStyle = LINE; g.lineWidth = 5; g.strokeRect(6, 6, W - 12, H - 12);
+      g.beginPath(); g.moveTo(W / 3, 6); g.lineTo(W / 3, H - 6); g.moveTo((2 * W) / 3, 6); g.lineTo((2 * W) / 3, H - 6); g.stroke();
+      g.beginPath(); g.arc(W / 2, H / 2, 10, 0, Math.PI * 2); g.stroke();
+      g.beginPath(); g.arc(6, H / 2, 80, -Math.PI / 2, Math.PI / 2); g.stroke();
+      g.beginPath(); g.arc(W - 6, H / 2, 80, Math.PI / 2, Math.PI * 1.5); g.stroke();
+    });
+    const basketballTex = () => tex(512, 272, (g, W, H) => {
+      g.fillStyle = '#c9773a'; g.fillRect(0, 0, W, H);
+      for (let i = 0; i < 600; i++) { g.fillStyle = i % 2 ? '#d38448' : '#bc6c31'; g.fillRect(Math.random() * W, Math.random() * H, 2, 2); }
+      const keyW = 90, keyL = 104, cy = H / 2;
+      g.fillStyle = '#1f5f8a'; g.fillRect(6, cy - keyW / 2, keyL, keyW); g.fillRect(W - 6 - keyL, cy - keyW / 2, keyL, keyW);
+      g.beginPath(); g.arc(W / 2, cy, 33, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = LINE; g.lineWidth = 4; g.strokeRect(6, 6, W - 12, H - 12);
+      g.beginPath(); g.moveTo(W / 2, 6); g.lineTo(W / 2, H - 6); g.stroke();
+      g.beginPath(); g.arc(W / 2, cy, 33, 0, Math.PI * 2); g.stroke();
+      g.strokeRect(6, cy - keyW / 2, keyL, keyW); g.strokeRect(W - 6 - keyL, cy - keyW / 2, keyL, keyW);
+      g.beginPath(); g.arc(6 + keyL, cy, 33, -Math.PI / 2, Math.PI / 2); g.stroke();
+      g.beginPath(); g.arc(W - 6 - keyL, cy, 33, Math.PI / 2, Math.PI * 1.5); g.stroke();
+      // Three-point line: straight in the corners, then an arc round the basket.
+      const bx = 6 + 29, r = 122, edge = 16, a = Math.asin((cy - edge - 6) / r);
+      [[bx, 1], [W - bx, -1]].forEach(([x, dir]) => {
+        g.beginPath(); g.moveTo(dir > 0 ? 6 : W - 6, edge + 6); g.lineTo(x + dir * r * Math.cos(a), edge + 6);
+        g.arc(x, cy, r, dir > 0 ? -a : Math.PI + a, dir > 0 ? a : Math.PI - a, dir < 0);
+        g.lineTo(dir > 0 ? 6 : W - 6, H - edge - 6); g.stroke();
       });
     });
+    // A hard court slab with its markings, plus goals for netball or basketball.
+    const court = (kind: 'netball' | 'basketball', cx: number, cz: number, w: number, d: number) => {
+      flat(w + 0.6, d + 0.6, lam({ color: kind === 'netball' ? 0x24506b : 0x2a4f3a }), cx, 0.015, cz);
+      flat(w, d, lam({ map: kind === 'netball' ? netballTex() : basketballTex() }), cx, 0.02, cz);
+      [[cx - w / 2 + 0.15, 1], [cx + w / 2 - 0.15, -1]].forEach(([x, dir]) => {
+        if (kind === 'netball') {
+          place(cyl(0.05, 0.05, 3.05, grey), x, 1.52, cz);
+        } else {
+          // Basketball: pole behind the line, an arm, then the backboard.
+          place(cyl(0.07, 0.07, 3.3, grey), x - dir * 0.3, 1.65, cz);
+          place(box(0.35, 0.07, 0.07, grey), x - dir * 0.12, 3.25, cz);
+          const board = place(box(0.05, 0.62, 0.95, white), x + dir * 0.05, 3.3, cz);
+          place(box(0.06, 0.24, 0.3, lam({ color: 0xd9692b })), x + dir * 0.06, 3.2, cz);
+          board.userData.noOutline = false;
+        }
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.03, 6, 12), orange);
+        ring.rotation.x = Math.PI / 2;
+        place(ring, x + dir * 0.28, 3.05, cz);
+      });
+    };
+    // Where tufts must not grow on the main field.
+    let fieldBare = (_x: number, _z: number) => false;
+    let fieldSparse = (_x: number, _z: number) => false;
+    if (sport === 'cricket') {
+      // An oval with a roped boundary, a 30-yard circle and a centre pitch running across the ground.
+      const ovalTex = tex(512, 512, (g, w, h) => {
+        const cx = w / 2, cy = h / 2, rx = w / 2 - 4, ry = h / 2 - 22;
+        g.save(); g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); g.clip();
+        g.fillStyle = '#5aa64a'; g.fillRect(0, 0, w, h);
+        for (let i = 0; i < 9; i++) { g.fillStyle = i % 2 ? '#64b052' : '#5aa64a'; g.beginPath(); g.ellipse(cx, cy, rx * (1 - i / 9), ry * (1 - i / 9), 0, 0, Math.PI * 2); g.fill(); }
+        for (let i = 0; i < 900; i++) { g.fillStyle = i % 2 ? '#52983f' : '#6cb957'; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+        g.restore();
+        g.strokeStyle = LINE; g.lineWidth = 3; g.setLineDash([10, 9]);
+        g.beginPath(); g.ellipse(cx, cy, rx * 0.55, ry * 0.55, 0, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
+        g.strokeStyle = '#ffffff'; g.lineWidth = 7;
+        g.beginPath(); g.ellipse(cx, cy, rx - 5, ry - 5, 0, 0, Math.PI * 2); g.stroke();
+      });
+      flat(ovalW, ovalD, lam({ map: ovalTex, transparent: true }), ovalX, 0.02, ovalZ);
+      const pitchL = 2.6, pitchW = 0.42;
+      const strip = tex(256, 48, (g, w, h) => {
+        g.fillStyle = '#d9c48b'; g.fillRect(0, 0, w, h);
+        for (let i = 0; i < 300; i++) { g.fillStyle = i % 2 ? '#cdb578' : '#e3cf98'; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+        g.fillStyle = '#ffffff'; [14, 30, w - 31, w - 15].forEach((x) => g.fillRect(x, 3, 2, h - 6));
+      });
+      flat(pitchL, pitchW, lam({ map: strip }), ovalX, 0.025, ovalZ);
+      // Three stumps and two bails at each end.
+      const stump = lam({ color: 0xf2e9d0 }), bail = lam({ color: 0xc9402b });
+      [ovalX - pitchL / 2 + 0.12, ovalX + pitchL / 2 - 0.12].forEach((x) => {
+        [-0.07, 0, 0.07].forEach((dz) => place(cyl(0.018, 0.018, 0.5, stump, 6), x, 0.25, ovalZ + dz));
+        place(box(0.03, 0.03, 0.16, bail), x, 0.51, ovalZ);
+      });
+      // White sight screens on the boundary behind each end, so the batter can see the ball.
+      [SENIOR_PITCH.x / T + 0.25, SENIOR_PITCH.right / T - 0.25].forEach((x) => {
+        place(box(0.12, 1.3, 1.8, white), x, 0.85, ovalZ);
+        [-0.8, 0.8].forEach((dz) => place(cyl(0.04, 0.04, 0.3, grey), x, 0.1, ovalZ + dz));
+      });
+      fieldSparse = (x, z) => ((x - ovalX) / (ovalW / 2)) ** 2 + ((z - ovalZ) / (ovalD / 2)) ** 2 < 1;
+      fieldBare = (x, z) => Math.abs(x - ovalX) < pitchL / 2 + 0.1 && Math.abs(z - ovalZ) < pitchW / 2 + 0.1;
+    } else if (sport === 'afl') {
+      const ovalTex = tex(512, 512, (g, w, h) => {
+        const cx = w / 2, cy = h / 2, rx = w / 2 - 4, ry = h / 2 - 22;
+        g.save(); g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); g.clip();
+        grassStripes(g, w, h);
+        g.strokeStyle = LINE; g.lineWidth = 4;
+        g.beginPath(); g.arc(0, cy, rx * 0.6, -Math.PI / 2, Math.PI / 2); g.stroke();
+        g.beginPath(); g.arc(w, cy, rx * 0.6, Math.PI / 2, Math.PI * 1.5); g.stroke();
+        g.restore();
+        g.strokeStyle = LINE; g.lineWidth = 6;
+        g.beginPath(); g.ellipse(cx, cy, rx - 3, ry - 3, 0, 0, Math.PI * 2); g.stroke();
+        g.lineWidth = 4;
+        g.strokeRect(cx - 62, cy - 62, 124, 124);
+        g.beginPath(); g.arc(cx, cy, 24, 0, Math.PI * 2); g.stroke();
+        g.beginPath(); g.arc(cx, cy, 7, 0, Math.PI * 2); g.stroke();
+        g.strokeRect(6, cy - 18, 26, 36); g.strokeRect(w - 32, cy - 18, 26, 36);
+      });
+      flat(ovalW, ovalD, lam({ map: ovalTex, transparent: true }), ovalX, 0.02, ovalZ);
+      // Two goal posts and two shorter behind posts at each end.
+      [SENIOR_PITCH.x / T + 0.15, SENIOR_PITCH.right / T - 0.15].forEach((px) => {
+        [[-1.05, 2.3], [-0.35, 3.4], [0.35, 3.4], [1.05, 2.3]].forEach(([dz, hgt]) => {
+          place(cyl(0.05, 0.06, hgt, white), px, hgt / 2, ovalZ + dz);
+          place(cyl(0.11, 0.11, 0.5, hgt > 3 ? red : blue), px, 0.25, ovalZ + dz);
+        });
+      });
+      fieldSparse = (x, z) => ((x - ovalX) / (ovalW / 2)) ** 2 + ((z - ovalZ) / (ovalD / 2)) ** 2 < 1;
+    } else if (sport === 'rugby') {
+      // 100 m by 70 m, with in-goal areas, 22 m lines, halfway, and dashed 10 m and 5 m lines.
+      const pw = ovalW - 0.3, pd = pw * 0.7;
+      const pitch = tex(640, 448, (g, w, h) => {
+        grassStripes(g, w, h, true);
+        const ig = w * 0.08, play = w - ig * 2, x = (m: number) => ig + (play * m) / 100;
+        g.fillStyle = 'rgba(30, 80, 40, 0.18)'; g.fillRect(0, 0, ig, h); g.fillRect(w - ig, 0, ig, h);
+        g.strokeStyle = LINE; g.lineWidth = 5; g.strokeRect(3, 3, w - 6, h - 6);
+        g.lineWidth = 4;
+        [0, 22, 50, 78, 100].forEach((m) => { g.beginPath(); g.moveTo(x(m), 3); g.lineTo(x(m), h - 3); g.stroke(); });
+        g.setLineDash([12, 12]); g.lineWidth = 3;
+        [40, 60].forEach((m) => { g.beginPath(); g.moveTo(x(m), 3); g.lineTo(x(m), h - 3); g.stroke(); });
+        [5, 95].forEach((m) => { g.beginPath(); g.moveTo(x(m), 3); g.lineTo(x(m), h - 3); g.stroke(); });
+        [h * 0.07, h * 0.21, h * 0.79, h * 0.93].forEach((y) => { g.beginPath(); g.moveTo(x(0), y); g.lineTo(x(100), y); g.stroke(); });
+        g.setLineDash([]);
+      });
+      flat(pw, pd, lam({ map: pitch }), ovalX, 0.02, ovalZ);
+      // H-shaped posts on each try line, padded at the base.
+      const pad = lam({ color: 0x1f7a4c });
+      const tryX = (pw / 2) * (1 - 0.16);
+      [ovalX - tryX, ovalX + tryX].forEach((px) => {
+        [-0.45, 0.45].forEach((dz) => {
+          place(cyl(0.05, 0.06, 3.6, white), px, 1.8, ovalZ + dz);
+          place(cyl(0.14, 0.14, 0.7, pad), px, 0.35, ovalZ + dz);
+        });
+        place(box(0.08, 0.08, 0.98, white), px, 1.0, ovalZ);
+      });
+      // Corner flags.
+      [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => {
+        const fx = ovalX + sx * (tryX + 0.05), fz = ovalZ + sz * (pd / 2 - 0.05);
+        place(cyl(0.02, 0.02, 0.7, white), fx, 0.35, fz);
+        place(box(0.02, 0.18, 0.24, red), fx, 0.6, fz + 0.12);
+      });
+      fieldSparse = (x, z) => Math.abs(x - ovalX) < pw / 2 && Math.abs(z - ovalZ) < pd / 2;
+    } else if (sport === 'soccer') {
+      // 105 m by 68 m: halfway line, centre circle, penalty and goal areas, penalty spots and arcs.
+      const pw = ovalW - 0.3, pd = pw * 0.65;
+      const pitch = tex(640, 416, (g, w, h) => {
+        grassStripes(g, w, h, true);
+        const m = 5, W = w - m * 2, H = h - m * 2, sx = W / 105, cy = h / 2;
+        g.strokeStyle = LINE; g.lineWidth = 4; g.strokeRect(m, m, W, H);
+        g.beginPath(); g.moveTo(w / 2, m); g.lineTo(w / 2, h - m); g.stroke();
+        g.beginPath(); g.arc(w / 2, cy, 9.15 * sx, 0, Math.PI * 2); g.stroke();
+        g.fillStyle = LINE;
+        [[m, 1], [w - m, -1]].forEach(([x0, dir]) => {
+          g.strokeRect(dir > 0 ? x0 : x0 - 16.5 * sx, cy - 20.16 * sx, 16.5 * sx, 40.32 * sx);
+          g.strokeRect(dir > 0 ? x0 : x0 - 5.5 * sx, cy - 9.16 * sx, 5.5 * sx, 18.32 * sx);
+          const spot = x0 + dir * 11 * sx;
+          g.beginPath(); g.arc(spot, cy, 3, 0, Math.PI * 2); g.fill();
+          const a = Math.acos(5.5 / 9.15);
+          g.beginPath(); g.arc(spot, cy, 9.15 * sx, dir > 0 ? -a : Math.PI - a, dir > 0 ? a : Math.PI + a); g.stroke();
+        });
+        g.beginPath(); g.arc(w / 2, cy, 3, 0, Math.PI * 2); g.fill();
+      });
+      flat(pw, pd, lam({ map: pitch }), ovalX, 0.02, ovalZ);
+      // A goal at each end: white frame, a see-through net behind it.
+      const net = lam({ color: 0xffffff, transparent: true, opacity: 0.35, side: THREE.DoubleSide });
+      const gw = 1.1, gh = 0.6, gd = 0.45;
+      [[-1, ovalX - pw / 2 + 0.05], [1, ovalX + pw / 2 - 0.05]].forEach(([dir, gx]) => {
+        [-gw / 2, gw / 2].forEach((dz) => place(cyl(0.035, 0.035, gh, white), gx, gh / 2, ovalZ + dz));
+        place(box(0.07, 0.07, gw + 0.07, white), gx, gh, ovalZ);
+        const back = gx + dir * gd;
+        place(box(0.01, gh, gw, net), back, gh / 2, ovalZ).userData.noOutline = true;
+        place(box(gd, 0.01, gw, net), gx + (dir * gd) / 2, gh, ovalZ).userData.noOutline = true;
+        [-gw / 2, gw / 2].forEach((dz) => { place(box(gd, gh, 0.01, net), gx + (dir * gd) / 2, gh / 2, ovalZ + dz).userData.noOutline = true; });
+      });
+      // Corner flags.
+      [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => {
+        const fx = ovalX + sx * (pw / 2 - 0.05), fz = ovalZ + sz * (pd / 2 - 0.05);
+        place(cyl(0.02, 0.02, 0.6, white), fx, 0.3, fz);
+        place(box(0.02, 0.16, 0.22, red), fx, 0.52, fz + 0.11);
+      });
+      fieldSparse = (x, z) => Math.abs(x - ovalX) < pw / 2 && Math.abs(z - ovalZ) < pd / 2;
+    } else {
+      // Two courts side by side down the ground, on a sealed apron.
+      const w = ovalW - 0.8, d = sport === 'netball' ? w / 2 : w * 0.53, gap = 0.6;
+      const apronD = d * 2 + gap + 1.0;
+      flat(ovalW - 0.2, apronD, lam({ color: 0x3d4a45 }), ovalX, 0.01, ovalZ);
+      court(sport, ovalX, ovalZ - (d + gap) / 2, w, d);
+      court(sport, ovalX, ovalZ + (d + gap) / 2, w, d);
+      fieldBare = (x, z) => Math.abs(x - ovalX) < (ovalW - 0.2) / 2 + 0.1 && Math.abs(z - ovalZ) < apronD / 2 + 0.1;
+    }
+
     // Picket fence along every fence tile the game treats as solid (west side, with its gate gap).
     const picketGeo = new THREE.BoxGeometry(0.07, 0.55, 0.05);
     const pickets: [number, number, boolean][] = [];
@@ -454,28 +662,8 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
       occl(place(new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.56), lam({ map: signTexture('SMOKE-FREE STANDS') })), cx, 2.42, 2.08));
     }
 
-    // ---------- Netball court ----------
-    {
-      const w = JUNIOR_PITCH.w / T, d = JUNIOR_PITCH.h / T, cx = JUNIOR_PITCH.centerX / T, cz = JUNIOR_PITCH.centerY / T;
-      const ct = tex(512, 256, (g, W, H) => {
-        g.fillStyle = '#2f6c8c'; g.fillRect(0, 0, W, H);
-        for (let i = 0; i < 500; i++) { g.fillStyle = i % 2 ? '#3a7a9b' : '#285d7a'; g.fillRect(Math.random() * W, Math.random() * H, 2, 2); }
-        g.strokeStyle = '#f6f1de'; g.lineWidth = 5; g.strokeRect(6, 6, W - 12, H - 12);
-        g.beginPath(); g.moveTo(W / 3, 6); g.lineTo(W / 3, H - 6); g.moveTo((2 * W) / 3, 6); g.lineTo((2 * W) / 3, H - 6); g.stroke();
-        g.beginPath(); g.arc(W / 2, H / 2, 10, 0, Math.PI * 2); g.stroke();
-        g.beginPath(); g.arc(6, H / 2, 80, -Math.PI / 2, Math.PI / 2); g.stroke();
-        g.beginPath(); g.arc(W - 6, H / 2, 80, Math.PI / 2, Math.PI * 1.5); g.stroke();
-      });
-      flat(w + 0.8, d + 0.8, lam({ color: 0x24506b }), cx, 0.015, cz);
-      flat(w, d, lam({ map: ct }), cx, 0.02, cz);
-      const grey = lam({ color: 0xc9cfd4 }), orange = lam({ color: 0xf08a3c });
-      [[JUNIOR_PITCH.x / T + 0.15, 1], [JUNIOR_PITCH.right / T - 0.15, -1]].forEach(([x, dir]) => {
-        place(cyl(0.05, 0.05, 3.05, grey), x, 1.52, cz);
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.03, 6, 12), orange);
-        ring.rotation.x = Math.PI / 2;
-        place(ring, x + dir * 0.28, 3.05, cz);
-      });
-    }
+    // ---------- Junior court ----------
+    court(sport === 'basketball' ? 'basketball' : 'netball', JUNIOR_PITCH.centerX / T, JUNIOR_PITCH.centerY / T, JUNIOR_PITCH.w / T, JUNIOR_PITCH.h / T);
 
     // ---------- Wellbeing pavilion ----------
     {
@@ -491,6 +679,7 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
     }
 
     // ---------- Gum trees and bushes, at the 2D map's positions ----------
+    const canopies: { mesh: THREE.Mesh; x: number; z: number; phase: number }[] = [];
     {
       const trunk = lam({ color: 0xd8d2c4 }), leafA = lam({ color: 0x6f8f4c, flatShading: true }), leafB = lam({ color: 0x5c7d40, flatShading: true });
       TREE_PLACEMENTS.forEach(({ x, y, scale }, i) => {
@@ -500,6 +689,7 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
         ([[0, 2.8, 0, 1.0, leafA], [0.55, 2.4, 0.25, 0.75, leafB], [-0.5, 2.5, -0.2, 0.7, leafA]] as const).forEach(([dx, yy, dz, r, m]) => {
           const c = occl(place(new THREE.Mesh(new THREE.IcosahedronGeometry(r * k, 0), m), bx + dx * k, yy * k, bz + dz * k));
           c.scale.y = 0.75;
+          canopies.push({ mesh: c, x: c.position.x, z: c.position.z, phase: i * 1.7 + dx });
         });
       });
       const bush = lam({ color: 0x2f6b45, flatShading: true });
@@ -571,6 +761,7 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
 
     // ---------- Grass tufts ----------
     // Small blades on open grass only: never on floors, paths, courts or decks; sparser on the oval.
+    const windTime = { value: 0 };
     const tufts = (() => {
       const bare = (x: number, z: number) => {
         const c = Math.floor(x), r = Math.floor(z);
@@ -581,13 +772,12 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
         if (x >= JUNIOR_PITCH.x / T - 0.5 && x < JUNIOR_PITCH.right / T + 0.5 && z >= JUNIOR_PITCH.y / T - 0.5 && z < JUNIOR_PITCH.bottom / T + 0.5) return true;
         return DIRT_PATHS.some((d) => x >= d.x / T - 0.15 && x < (d.x + d.w) / T + 0.15 && z >= d.y / T - 0.15 && z < (d.y + d.h) / T + 0.15);
       };
-      const onOval = (x: number, z: number) => ((x - ovalX) / (ovalW / 2)) ** 2 + ((z - ovalZ) / (ovalD / 2)) ** 2 < 1;
       const want = 3600, mesh = new THREE.InstancedMesh(new THREE.ConeGeometry(0.05, 0.24, 3), lam({ color: 0xffffff }), want);
       const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), axis = new THREE.Vector3(), col = new THREE.Color();
       let n = 0;
       for (let guard = 0; n < want && guard < 60000; guard++) {
         const x = -6 + Math.random() * 45, z = -5 + Math.random() * 35;
-        if (bare(x, z) || (onOval(x, z) && Math.random() < 0.7)) continue;
+        if (bare(x, z) || fieldBare(x, z) || (fieldSparse(x, z) && Math.random() < 0.7)) continue;
         q.setFromAxisAngle(axis.set(Math.random() - 0.5, 0, Math.random() - 0.5).normalize(), Math.random() * 0.4);
         sc.setScalar(0.7 + Math.random() * 0.8);
         mesh.setMatrixAt(n, m.compose(new THREE.Vector3(x, 0.1, z), q, sc));
@@ -595,6 +785,15 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
         n++;
       }
       mesh.count = n; mesh.userData.noShadow = true;
+      // A breeze: each blade's tip leans with a wave that rolls across the ground.
+      (mesh.material as THREE.Material).onBeforeCompile = (sh) => {
+        sh.uniforms.uWind = windTime;
+        sh.vertexShader = 'uniform float uWind;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+          float tip = clamp(position.y + 0.12, 0.0, 0.24);
+          vec2 at = instanceMatrix[3].xz;
+          transformed.x += sin(uWind * 1.8 + at.x * 0.45 + at.y * 0.3) * tip * 0.35;
+          transformed.z += cos(uWind * 1.3 + at.x * 0.3) * tip * 0.15;`);
+      };
       return place(mesh, 0, 0, 0);
     })();
 
@@ -705,10 +904,13 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
     you.rotation.y = FACE[start.dir];
     const walk = { fx: tc(start.x), fz: tc(start.y), tx: tc(start.x), tz: tc(start.y), t: 1 };
 
-    // Coach Reuben and Alex kick a footy to each other on the oval.
+    // Coach Reuben and Alex kick or pass the club's ball to each other on the main ground.
     const kickers = ['npc_coach_marcus', 'npc_sam_grounds'].map((id) => npcs.find((n) => n.npc.id === id));
-    const footy = place(new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), lam({ color: 0x9a3b1f })), 0, 0.15, 0);
-    footy.scale.set(1.45, 1, 1);
+    const ballColour = { afl: 0x9a3b1f, cricket: 0xc8241f, rugby: 0xeee8d6, soccer: 0xf4f4f0, netball: 0xf3e26a, basketball: 0xd9692b }[sport];
+    const oblong = sport === 'afl' || sport === 'rugby';
+    const footy = place(new THREE.Mesh(new THREE.SphereGeometry(oblong ? 0.13 : sport === 'cricket' ? 0.07 : 0.12, 12, 10), lam({ color: ballColour })), 0, 0.15, 0);
+    if (oblong) footy.scale.set(sport === 'rugby' ? 1.5 : 1.45, 1, 1);
+    const arc = oblong ? 2.6 : sport === 'cricket' ? 1.6 : sport === 'soccer' ? 0.35 : 0.9, handY = oblong || sport === 'soccer' ? 0.15 : 1.0;
     const [ka, kb] = kickers;
     if (ka && kb) {
       ka.baseYaw = Math.atan2(kb.mesh.position.x - ka.mesh.position.x, kb.mesh.position.z - ka.mesh.position.z);
@@ -721,8 +923,8 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
       const [from, to] = leg === 0 ? [ka, kb] : [kb, ka];
       const fx = from.mesh.position.x + Math.sin(from.baseYaw) * 0.35, fz = from.mesh.position.z + Math.cos(from.baseYaw) * 0.35;
       const tx = to.mesh.position.x + Math.sin(to.baseYaw) * 0.35, tz = to.mesh.position.z + Math.cos(to.baseYaw) * 0.35;
-      footy.position.set(fx + (tx - fx) * k, 0.15 + Math.sin(Math.PI * k) * 2.6, fz + (tz - fz) * k);
-      footy.rotation.set(0, Math.atan2(tx - fx, tz - fz) + Math.PI / 2, k < 1 ? k * Math.PI * 6 : 0);
+      footy.position.set(fx + (tx - fx) * k, handY + Math.sin(Math.PI * k) * arc, fz + (tz - fz) * k);
+      footy.rotation.set(0, Math.atan2(tx - fx, tz - fz) + Math.PI / 2, k < 1 && oblong ? k * Math.PI * 6 : 0);
     };
 
     // Cartoon outlines: a slightly larger dark copy drawn inside out behind each solid shape.
@@ -891,10 +1093,36 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
     let outlinesOn = true;
     const lights: THREE.PointLight[] = [];
     scene.traverse((o) => { if ((o as THREE.PointLight).isPointLight) lights.push(o as THREE.PointLight); });
+    // Finishing touches, drawn after the scene: a gentle glow on lights and windows, and a warm colour
+    // grade with a soft vignette. (Ambient occlusion was tried: it blacked out the flat signs.)
+    const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+    composer.addPass(new RenderPass(scene, camera));
+    const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.28, 0.5, 0.92);
+    composer.addPass(bloom);
+    const grade = new ShaderPass({
+      uniforms: { tDiffuse: { value: null }, sat: { value: 1.1 }, contrast: { value: 1.04 }, warm: { value: new THREE.Vector3(1.02, 1.0, 0.97) }, vignette: { value: 0.3 } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform sampler2D tDiffuse; uniform float sat; uniform float contrast; uniform vec3 warm; uniform float vignette; varying vec2 vUv;
+        void main(){
+          vec4 c = texture2D(tDiffuse, vUv);
+          float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+          vec3 col = mix(vec3(l), c.rgb, sat) * warm;
+          col = (col - 0.18) * contrast + 0.18;
+          float d = distance(vUv, vec2(0.5));
+          col *= 1.0 - vignette * smoothstep(0.35, 0.85, d);
+          gl_FragColor = vec4(max(col, 0.0), c.a);
+        }`,
+    });
+    composer.addPass(grade);
+    composer.addPass(new OutputPass());
+    let effects = true;
+
     const resize = () => {
       const r = Math.min(window.devicePixelRatio || 1, 2);
       renderer.setPixelRatio((retro ? Math.max(0.5, r * 0.45) : r) * quality);
       renderer.setSize(host.clientWidth, host.clientHeight, false);
+      composer.setPixelRatio(renderer.getPixelRatio());
+      composer.setSize(host.clientWidth, host.clientHeight);
       camera.aspect = host.clientWidth / Math.max(1, host.clientHeight);
       camera.updateProjectionMatrix();
     };
@@ -966,6 +1194,8 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
           quality = quality > 0.8 ? 0.75 : 0.55;
           // First step: drop the outlines and grass. Second step: the extra lights and the shadows.
           outlinesOn = false; hulls.forEach((h) => { h.visible = false; }); tufts.visible = false;
+          bloom.enabled = false;
+          if (quality <= 0.55) effects = false;
           if (quality <= 0.55) { lights.forEach((l) => { l.visible = false; }); sun.castShadow = false; }
           resize(); slowSince = 0; avgDt = 1 / 60;
         }
@@ -1010,11 +1240,17 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
       if (!reduceMotion) {
         swayBunting(t);
         clouds.forEach((c) => { c.position.x += dt * 0.35; if (c.position.x > 52) c.position.x = -18; });
+        windTime.value = t;
+        canopies.forEach((c) => {
+          const s = Math.sin(t * 1.1 + c.phase + c.x * 0.2);
+          c.mesh.rotation.z = s * 0.05; c.mesh.rotation.x = Math.cos(t * 0.8 + c.phase) * 0.03;
+          c.mesh.position.x = c.x + s * 0.04;
+        });
       }
       kickFooty(t);
       aim(dt, false);
       fade(dt);
-      renderer.render(scene, camera);
+      if (effects) composer.render(dt); else renderer.render(scene, camera);
       placeTags();
       raf = requestAnimationFrame(frame);
     };
@@ -1032,6 +1268,8 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
       npcs.forEach((n) => n.tag.remove());
       scene.traverse((o) => { if ((o as THREE.Mesh).geometry) (o as THREE.Mesh).geometry.dispose(); });
       disposables.forEach((d) => d.dispose());
+      (sun.userData.glowParts as { dispose: () => void }[]).forEach((d) => d.dispose());
+      composer.dispose(); bloom.dispose();
       renderer.dispose();
       renderer.domElement.remove();
     };
@@ -1042,7 +1280,7 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
       <div ref={tagsRef} className="scene3d-tags" aria-hidden="true" />
       {touring && (
         <div className="scene3d-tour" role="status">
-          <p><strong>Welcome to Wattle Valley Rovers</strong><span>A quick look around the grounds</span></p>
+          <p><strong>Welcome to {props.clubName || 'the club'}</strong><span>A quick look around the grounds</span></p>
           <button type="button" onClick={() => endTourRef.current()}>Skip tour</button>
         </div>
       )}
