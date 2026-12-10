@@ -6,7 +6,7 @@ import { drawClubMap } from './clubhouse-pixel-art';
 import { findNextStep } from './next-step';
 import { sportCodeOf } from './sports';
 import { WelcomeGate, welcomeSeen } from './WelcomeGate';
-import { CricketGame, CricketPrompt } from './CricketChallenge';
+import { SPORT_GAMES, SportGameWindow, SportPrompt } from './SportChallenge';
 import { GRANDSTAND, MAP_COLS, MAP_HEIGHT, MAP_ROWS, MAP_WIDTH, SENIOR_FENCE, TILE_SIZE } from './club-map-geometry';
 import { MessageSquare, Compass, Flag, BookOpen, Volume2, VolumeX, List, Award, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, RotateCcw, RotateCw, ZoomIn, ZoomOut } from 'lucide-react';
 
@@ -160,8 +160,8 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
   const [wide, setWide] = useState(false);
   const [retro, setRetro] = useState(true);
   const [viewNote, setViewNote] = useState('');
-  const [cricket, setCricket] = useState<'off' | 'ask' | 'play'>('off');
-  const cricketDeclined = useRef(false);
+  const [fieldGame, setFieldGame] = useState<'off' | 'ask' | 'play'>('off');
+  const gameDeclined = useRef(false);
   const onField = useRef(false);
   const animationFrameRef = useRef<number | null>(null);
 
@@ -285,18 +285,18 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
     if (!path.length && npc) { sounds.playSelectSound(); onInteractNPC(npc); }
   }, [findPath, isTileBlocked, onInteractNPC, stopAutoWalk]);
 
-  // Cricket clubs: stepping onto the ground offers a hit in the nets. Asked once per walk-on; "Not now" stops it for this visit.
-  const isCricket = sportCodeOf(sport) === 'cricket';
+  // Stepping onto the main ground offers the sport's mini-game, if it has one. Asked once per walk-on; "Not now" stops it for this visit.
+  const game = SPORT_GAMES[sportCodeOf(sport)];
   useEffect(() => {
     const inside = player.x >= 21 && player.x <= 30 && player.y >= 3 && player.y <= 12;
     const entered = inside && !onField.current;
     onField.current = inside;
-    if (entered && isCricket && !cricketDeclined.current && !showWelcome && cricket === 'off') {
+    if (entered && game && !gameDeclined.current && !showWelcome && fieldGame === 'off') {
       stopAutoWalk();
-      setCricket('ask');
+      setFieldGame('ask');
     }
-  }, [player.x, player.y, isCricket, showWelcome, cricket, stopAutoWalk]);
-  const closeCricket = useCallback(() => setCricket('off'), []);
+  }, [player.x, player.y, game, showWelcome, fieldGame, stopAutoWalk]);
+  const closeFieldGame = useCallback(() => setFieldGame('off'), []);
 
   useEffect(() => {
     if (!autoWalking) return;
@@ -714,8 +714,8 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
         <span aria-hidden="true">·</span>
         <span>Click or tap anywhere on the map to walk there</span>
       </div>
-      {cricket === 'ask' && <CricketPrompt onPlay={() => setCricket('play')} onClose={() => { cricketDeclined.current = true; closeCricket(); }} />}
-      {cricket === 'play' && <CricketGame onClose={closeCricket} />}
+      {game && fieldGame === 'ask' && <SportPrompt game={game} onPlay={() => setFieldGame('play')} onClose={() => { gameDeclined.current = true; closeFieldGame(); }} />}
+      {game && fieldGame === 'play' && <SportGameWindow game={game} onClose={closeFieldGame} />}
       {showWelcome && <WelcomeGate nextStep={nextStep} sport={sport} onPickSport={onPickSport} onClose={() => setShowWelcome(false)} onOpenList={() => { setShowWelcome(false); onOpenList(); }} />}
     </div>
   );
