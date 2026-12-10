@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spot Kick</title>
+<!-- Penalty shootout for Good Sports Quest, against the computer. Take your kick (lock where across, then how
+     high), then go in goal and dive for theirs. Best of five, then sudden death. Esc tells the game around it to close. -->
+<style>
+:root{color-scheme:dark;--bg:#0e1a10;--ink:#e8f3e2;--muted:#a9c2a8;--board:#123d23;--sun:#ffd23f;--red:#d72a2a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:600 16px/1.5 system-ui,sans-serif;overflow-x:clip}
+h1{font-family:Impact,"Arial Black",system-ui,sans-serif;font-weight:400}
+button{font:inherit}
+:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.wrap{max-width:980px;margin:0 auto;padding:12px max(3vw,10px) 20px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+h1{margin:0;font-size:clamp(26px,5vw,38px);line-height:1.05;letter-spacing:.5px}
+.sound{min-height:44px;padding:8px 16px;border-radius:999px;border:2px solid currentColor;background:transparent;color:var(--ink);cursor:pointer}
+.housing{background:var(--board);border-radius:22px;padding:12px;box-shadow:0 14px 40px #0003}
+.board{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center;color:#fff;margin-bottom:10px}
+.side{background:#0a2a17;border-radius:10px;padding:6px 10px;display:flex;flex-direction:column;gap:4px}
+.side.them{align-items:flex-end}
+.side b{font-size:14px}
+.pens{display:flex;gap:4px;flex-wrap:wrap}
+.dot{width:20px;height:20px;border-radius:50%;background:#ffffff1f;display:grid;place-items:center;font-size:11px;font-weight:900;color:#13230f}
+.dot.y{background:#40c057}.dot.n{background:var(--red);color:#fff}
+.score{font-family:Impact,"Arial Black",sans-serif;font-size:clamp(28px,6vw,40px);line-height:1;font-variant-numeric:tabular-nums;text-align:center}
+.score small{display:block;font:700 12px system-ui;color:var(--muted)}
+.stage{position:relative;border-radius:14px;overflow:hidden;aspect-ratio:16/10;background:#7cc4f2;touch-action:manipulation;cursor:pointer}
+.stage:focus{outline:none}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.overlay{position:absolute;inset:0;display:grid;place-items:center;text-align:center;background:#0b2614b3;color:#fff;padding:20px}
+.overlay[hidden]{display:none}
+.panel{max-width:460px}
+.panel h2{font-family:Impact,"Arial Black",sans-serif;font-weight:400;font-size:clamp(32px,7vw,52px);line-height:1.05;margin:0 0 8px}
+.panel p{margin:0 0 16px;font-size:16px}
+.go{min-height:52px;padding:10px 30px;border:0;border-radius:999px;background:var(--sun);color:#1b2b12;font-family:Impact,"Arial Black",sans-serif;font-size:24px;cursor:pointer;box-shadow:0 5px 0 #b48c00}
+.go:active{transform:translateY(3px);box-shadow:0 2px 0 #b48c00}
+.dives{position:absolute;left:0;right:0;bottom:10px;display:flex;gap:8px;justify-content:center;padding:0 10px}
+.dives[hidden]{display:none}
+.dive{flex:1;max-width:160px;min-height:48px;border-radius:12px;border:2px solid #ffffff88;background:#0a2a17e6;color:#fff;font-weight:800;cursor:pointer}
+.dive:hover{background:#14402a}
+.help{display:flex;flex-wrap:wrap;gap:8px 18px;justify-content:center;margin-top:14px;color:var(--muted);font-size:15px}
+kbd{font:800 13px system-ui,sans-serif;border:2px solid currentColor;border-bottom-width:4px;border-radius:6px;padding:1px 7px}
+@media (max-width:600px){.stage{aspect-ratio:3/4}.housing{padding:8px;border-radius:16px}.dot{width:16px;height:16px}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="top">
+    <h1>Spot Kick</h1>
+    <button class="sound" id="sound" type="button" aria-pressed="true">Sound on</button>
+  </div>
+  <section class="housing" aria-label="Soccer penalty shootout">
+    <div class="board">
+      <div class="side"><b>Your club</b><span class="pens" id="usDots"></span></div>
+      <div class="score"><span id="score">0 – 0</span><small id="round">Penalty 1 of 5</small></div>
+      <div class="side them"><b>Visitors</b><span class="pens" id="themDots"></span></div>
+    </div>
+    <div class="stage" id="stage" tabindex="-1" aria-label="Penalty shootout. When shooting, press Space, Enter or tap to lock where across, then how high. In goal, press the left or right arrow, or up to stay in the middle.">
+      <canvas id="cv"></canvas>
+      <div class="overlay" id="overlay">
+        <div class="panel">
+          <h2 id="ovTitle">Spot kick!</h2>
+          <p id="ovText">A penalty shootout against the visitors. Take your kick: tap once to lock where across, then again to lock how high. Then go in goal and dive for theirs. Best of five, then sudden death.</p>
+          <button class="go" id="start" type="button">Step up</button>
+        </div>
+      </div>
+      <div class="dives" id="dives" hidden>
+        <button class="dive" type="button" data-dive="L">◀ Dive left</button>
+        <button class="dive" type="button" data-dive="C">Stay middle</button>
+        <button class="dive" type="button" data-dive="R">Dive right ▶</button>
+      </div>
+    </div>
+    <p class="help"><span>Shooting: <kbd>Space</kbd> or <kbd>Enter</kbd> or tap, twice</span><span>In goal: <kbd>←</kbd> <kbd>↑</kbd> <kbd>→</kbd> or the buttons</span><span><kbd>Esc</kbd> back to the grounds</span></p>
+  </section>
+  <p class="sr" id="live" aria-live="polite"></p>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const cv = $('cv'), ctx = cv.getContext('2d'), stage = $('stage');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Goal space: x from -1 (left post) to 1 (right post), y from 0 (ground) to 1 (crossbar).
+  const S = { phase: 'idle', round: 0, us: [], them: [], ax: 0, ay: 0, t0: 0, shot: null, keeper: 'C', dive: null, wins: +(localStorage.getItem('gsq-soccer-wins') || 0), sound: true };
+  window.__soccerSpotKick = S;
+
+  let ac = null;
+  const audio = () => { if (!S.sound) return null; ac = ac || new (window.AudioContext || window.webkitAudioContext)(); return ac; };
+  const thump = () => { const a = audio(); if (!a) return; const o = a.createOscillator(), g = a.createGain(); o.frequency.setValueAtTime(160, a.currentTime); o.frequency.exponentialRampToValueAtTime(55, a.currentTime + 0.14); g.gain.setValueAtTime(0.6, a.currentTime); g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + 0.18); o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + 0.2); };
+  const crowd = (loud) => { const a = audio(); if (!a) return; const len = a.sampleRate * (loud ? 1.6 : 0.8), buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.sin(Math.PI * i / len); const s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain(); f.type = 'bandpass'; f.frequency.value = loud ? 900 : 380; g.gain.value = loud ? 0.35 : 0.18; s.buffer = buf; s.connect(f).connect(g).connect(a.destination); s.start(); };
+  const ding = () => { const a = audio(); if (!a) return; const o = a.createOscillator(), g = a.createGain(); o.type = 'triangle'; o.frequency.value = 880; g.gain.setValueAtTime(0.3, a.currentTime); g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + 0.5); o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + 0.5); };
+  $('sound').onclick = () => { S.sound = !S.sound; $('sound').textContent = S.sound ? 'Sound on' : 'Sound off'; $('sound').setAttribute('aria-pressed', S.sound); };
+
+  const zone = (x) => (x < -0.34 ? 'L' : x > 0.34 ? 'R' : 'C');
+  const say = (t) => { $('live').textContent = t; };
+  const goals = (a) => a.filter((r) => r === 'y').length;
+
+  // ---- Your kick: a sweep across, then a sweep up.
+  const sweepX = (now) => Math.sin((now - S.t0) / 1000 * (1.3 + S.round * 0.08) * Math.PI) * 1.25;
+  const sweepY = (now) => { const p = ((now - S.t0) / 1000 * (0.9 + S.round * 0.05)) % 2; return (p < 1 ? p : 2 - p) * 1.25; };
+  const ourTurn = () => { S.phase = 'aimX'; S.t0 = performance.now(); S.shot = null; S.dive = null; say(`Penalty ${S.round + 1}. Your kick. Lock where across.`); };
+  const press = () => {
+    const now = performance.now();
+    if (S.phase === 'aimX') { S.ax = sweepX(now); S.phase = 'aimY'; S.t0 = now; say('Now how high.'); return; }
+    if (S.phase === 'aimY') { S.ay = sweepY(now); kick(); }
+  };
+  const kick = () => {
+    thump();
+    const x = S.ax, y = S.ay, ax = Math.abs(x);
+    // The keeper guesses a side; a shot tucked into a corner beats even a good guess.
+    S.keeper = ['L', 'C', 'R'][Math.random() < 0.2 ? 1 : Math.random() < 0.5 ? 0 : 2];
+    let k;
+    if (Math.abs(ax - 1) < 0.04 || Math.abs(y - 1) < 0.04) k = 'post';
+    else if (ax > 1 || y > 1) k = y > 1 ? 'over' : 'wide';
+    else if (S.keeper === 'C' ? ax < 0.42 && y < 0.8 : zone(x) === S.keeper && !(ax > 0.8 && y > 0.7)) k = 'saved';
+    else k = 'goal';
+    S.shot = { who: 'us', x, y, k, start: performance.now() };
+    S.phase = 'flight';
+  };
+
+  // ---- Their kick: you pick a side to dive before they strike.
+  const theirTurn = () => {
+    S.phase = 'keep'; S.t0 = performance.now(); S.dive = null; S.shot = null; S.keeper = 'C';
+    $('dives').hidden = false;
+    say('Their kick. You are in goal. Dive left, right, or stay in the middle.');
+  };
+  const dive = (d) => {
+    if (S.phase !== 'keep') return;
+    S.dive = d; S.keeper = d;
+    const x = [-0.75, -0.5, 0, 0.5, 0.78][Math.floor(Math.random() * 5)] + (Math.random() - 0.5) * 0.2;
+    const y = 0.15 + Math.random() * 0.75;
+    const miss = Math.random() < 0.14;
+    const tx = miss ? Math.sign(x || 1) * (1.08 + Math.random() * 0.2) : x;
+    const ax = Math.abs(tx);
+    let k;
+    if (miss) k = 'wide';
+    else if (d === 'C' ? ax < 0.42 && y < 0.8 : zone(tx) === d && !(ax > 0.85 && y > 0.75)) k = 'saved';
+    else k = 'goal';
+    S.shot = { who: 'them', x: tx, y, k, start: performance.now() };
+    S.phase = 'flight'; thump();
+  };
+  document.querySelectorAll('.dive').forEach((b) => b.addEventListener('click', () => dive(b.dataset.dive)));
+
+  const land = () => {
+    const { who, k } = S.shot, scored = k === 'goal';
+    (who === 'us' ? S.us : S.them).push(scored ? 'y' : 'n');
+    if (scored) crowd(who === 'us'); else if (k === 'post') ding(); else crowd(who === 'them');
+    const words = who === 'us'
+      ? { goal: 'Goal!', saved: 'Saved by the keeper.', post: 'Off the post!', wide: 'Wide of the post.', over: 'Over the bar.' }[k]
+      : { goal: 'They score.', saved: 'You saved it!', wide: 'They miss!' }[k];
+    say(words); board();
+    S.phase = 'result';
+    $('dives').hidden = true;
+    setTimeout(next, reduce ? 600 : 1300);
+  };
+  // Best of five, then sudden death. Stops early once one side can't catch up.
+  const decided = () => {
+    const a = goals(S.us), b = goals(S.them), ta = S.us.length, tb = S.them.length;
+    if (ta <= 5 && tb <= 5) {
+      if (a > b + (5 - tb)) return true;
+      if (b > a + (5 - ta)) return true;
+      return ta === 5 && tb === 5 && a !== b;
+    }
+    return ta === tb && a !== b;
+  };
+  const next = () => {
+    if (decided() || S.them.length >= 10 && S.us.length === S.them.length) return end();
+    if (S.us.length === S.them.length) { S.round = S.us.length; ourTurn(); } else theirTurn();
+    board();
+  };
+  const board = () => {
+    $('score').textContent = `${goals(S.us)} – ${goals(S.them)}`;
+    const n = Math.max(5, S.us.length, S.them.length);
+    const dots = (a) => Array.from({ length: n }, (_, i) => `<span class="dot ${a[i] || ''}">${a[i] === 'y' ? '✓' : a[i] === 'n' ? '×' : ''}</span>`).join('');
+    $('usDots').innerHTML = dots(S.us); $('themDots').innerHTML = dots(S.them);
+    $('round').textContent = S.round < 5 ? `Penalty ${Math.min(S.round + 1, 5)} of 5` : 'Sudden death';
+  };
+  const end = () => {
+    S.phase = 'over'; $('dives').hidden = true;
+    const a = goals(S.us), b = goals(S.them), won = a > b;
+    if (won) { S.wins++; localStorage.setItem('gsq-soccer-wins', S.wins); }
+    $('ovTitle').textContent = won ? 'You win the shootout!' : 'The visitors win';
+    $('ovText').textContent = `${a} – ${b} on penalties. Shootouts won: ${S.wins}.`;
+    $('start').textContent = 'Go again';
+    $('overlay').hidden = false; $('start').focus();
+    say(`${won ? 'You win' : 'The visitors win'} the shootout, ${a} to ${b}.`);
+  };
+  const begin = () => { Object.assign(S, { round: 0, us: [], them: [] }); board(); $('overlay').hidden = true; stage.focus(); ourTurn(); };
+
+  $('start').onclick = begin;
+  stage.addEventListener('pointerdown', (e) => {
+    if (e.target !== cv) return;
+    e.preventDefault();
+    if (S.phase === 'keep') { const r = cv.getBoundingClientRect(), f = (e.clientX - r.left) / r.width; dive(f < 0.36 ? 'L' : f > 0.64 ? 'R' : 'C'); }
+    else press();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && window.parent !== window) { e.preventDefault(); window.parent.postMessage({ type: 'soccer-spot-kick:close' }, '*'); return; }
+    if (!$('overlay').hidden) return;
+    if (S.phase === 'keep' && e.target.closest?.('.dive')) return; // the dive buttons handle their own Enter and Space
+    if (S.phase === 'keep') {
+      const d = { ArrowLeft: 'L', ArrowRight: 'R', ArrowUp: 'C', ' ': 'C', Enter: 'C' }[e.key];
+      if (d) { e.preventDefault(); dive(d); }
+      return;
+    }
+    if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); press(); }
+  });
+
+  const size = () => { const r = stage.getBoundingClientRect(), d = Math.min(devicePixelRatio || 1, 2); cv.width = r.width * d; cv.height = r.height * d; };
+  new ResizeObserver(size).observe(stage); size();
+
+  // ---- Drawing: behind the penalty spot, looking at the goal.
+  const draw = (now) => {
+    const W = cv.width, H = cv.height, u = Math.min(W, H) / 100;
+    const gw = Math.min(W * 0.72, 120 * u), gh = gw * 0.33, gx = W / 2, gBase = H * 0.56, gTop = gBase - gh;
+    const X = (x) => gx + x * gw / 2, Y = (y) => gBase - y * gh;
+    // Sky, crowd, advertising boards
+    let g = ctx.createLinearGradient(0, 0, 0, gBase); g.addColorStop(0, '#4f9fe0'); g.addColorStop(1, '#cfe6f5');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, gBase);
+    ctx.fillStyle = '#34465a'; ctx.fillRect(0, gTop - 22 * u, W, gh + 22 * u);
+    for (let r = 0; r < 6; r++) for (let i = 0; i < W / (1.8 * u); i++) { ctx.fillStyle = ['#e0b23c', '#1f6b45', '#ffffff', '#c94a3a', '#2c5aa0', '#7a5bb5'][(i * 5 + r * 3) % 6]; ctx.fillRect(i * 1.8 * u + (r % 2) * 0.9 * u, gTop - 20 * u + r * 3.2 * u, 1.2 * u, 1.4 * u); }
+    ctx.fillStyle = '#1f6b45'; ctx.fillRect(0, gBase - 4 * u, W, 4 * u);
+    ctx.fillStyle = '#e0b23c'; ctx.font = `900 ${2.6 * u}px system-ui`; ctx.textAlign = 'center';
+    for (let i = 0; i < 6; i++) { const tx = (i + 0.5) * W / 6; if (Math.abs(tx - gx) > gw / 2 + 9 * u) ctx.fillText('GOOD SPORTS', tx, gBase - 1.2 * u); }
+    // Pitch with stripes and the box
+    g = ctx.createLinearGradient(0, gBase, 0, H); g.addColorStop(0, '#4f9a45'); g.addColorStop(1, '#2f7a36');
+    ctx.fillStyle = g; ctx.fillRect(0, gBase, W, H - gBase);
+    ctx.globalAlpha = 0.1; ctx.fillStyle = '#fff'; for (let i = 0; i < 6; i += 2) ctx.fillRect(0, gBase + (H - gBase) * (i / 6) ** 1.6, W, (H - gBase) * (((i + 1) / 6) ** 1.6 - (i / 6) ** 1.6)); ctx.globalAlpha = 1;
+    ctx.strokeStyle = '#ffffffd0'; ctx.lineWidth = 0.5 * u;
+    ctx.beginPath(); ctx.moveTo(0, gBase + 0.3 * u); ctx.lineTo(W, gBase + 0.3 * u); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(X(-1.5), gBase); ctx.lineTo(X(-1.9), gBase + 7 * u); ctx.lineTo(X(1.9), gBase + 7 * u); ctx.lineTo(X(1.5), gBase); ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.ellipse(W / 2, H - 9 * u, 1.4 * u, 0.6 * u, 0, 0, Math.PI * 2); ctx.fill();
+    // Net, then the frame
+    ctx.fillStyle = '#2d3f50'; ctx.fillRect(X(-1), gTop, gw, gh);
+    ctx.strokeStyle = '#ffffff55'; ctx.lineWidth = 0.2 * u;
+    for (let i = 0; i <= 24; i++) { ctx.beginPath(); ctx.moveTo(X(-1 + i / 12), gTop); ctx.lineTo(X(-1 + i / 12), gBase); ctx.stroke(); }
+    for (let i = 0; i <= 8; i++) { ctx.beginPath(); ctx.moveTo(X(-1), gTop + i * gh / 8); ctx.lineTo(X(1), gTop + i * gh / 8); ctx.stroke(); }
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(X(-1) - 0.9 * u, gTop - 0.9 * u, 1.8 * u, gh + 0.9 * u); ctx.fillRect(X(1) - 0.9 * u, gTop - 0.9 * u, 1.8 * u, gh + 0.9 * u); ctx.fillRect(X(-1) - 0.9 * u, gTop - 0.9 * u, gw + 1.8 * u, 1.8 * u);
+
+    // Keeper: ours (green) when they shoot, theirs (purple) when we shoot. Dives once the ball is struck.
+    const keeping = S.phase === 'keep' || (S.shot && S.shot.who === 'them');
+    const kd = S.shot ? Math.min(1, (now - S.shot.start) / (reduce ? 1 : 380)) : 0;
+    const side = S.shot ? S.keeper : 'C', dir = side === 'L' ? -1 : side === 'R' ? 1 : 0;
+    const kx = X(dir * 0.55 * kd), ky = gBase - (dir ? kd * gh * 0.25 : 0), lean = dir * kd * 1.25;
+    ctx.save(); ctx.translate(kx, ky); ctx.rotate(lean);
+    const kh = gh * 0.62, body = keeping ? '#1f6b45' : '#7a5bb5';
+    ctx.fillStyle = '#1f2b3a'; ctx.fillRect(-kh * 0.12, -kh * 0.38, kh * 0.09, kh * 0.38); ctx.fillRect(kh * 0.03, -kh * 0.38, kh * 0.09, kh * 0.38);
+    ctx.fillStyle = body; ctx.beginPath(); ctx.roundRect(-kh * 0.16, -kh * 0.8, kh * 0.32, kh * 0.44, kh * 0.08); ctx.fill();
+    ctx.strokeStyle = body; ctx.lineWidth = kh * 0.08; ctx.lineCap = 'round';
+    const up = S.phase === 'keep' ? 0.15 : 0.55;
+    ctx.beginPath(); ctx.moveTo(-kh * 0.14, -kh * 0.72); ctx.lineTo(-kh * 0.38, -kh * (0.72 + up)); ctx.moveTo(kh * 0.14, -kh * 0.72); ctx.lineTo(kh * 0.38, -kh * (0.72 + up)); ctx.stroke();
+    ctx.fillStyle = '#f2c230'; ctx.beginPath(); ctx.arc(-kh * 0.4, -kh * (0.74 + up), kh * 0.06, 0, Math.PI * 2); ctx.arc(kh * 0.4, -kh * (0.74 + up), kh * 0.06, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#d99d78'; ctx.beginPath(); ctx.arc(0, -kh * 0.92, kh * 0.11, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+
+    // Aim: a sweeping line across, then a sweeping line up
+    if (S.phase === 'aimX' || S.phase === 'aimY') {
+      const ax = S.phase === 'aimX' ? sweepX(now) : S.ax, ay = S.phase === 'aimY' ? sweepY(now) : null;
+      ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 0.6 * u; ctx.setLineDash([1.5 * u, 1 * u]);
+      ctx.beginPath(); ctx.moveTo(X(ax), gTop - 6 * u); ctx.lineTo(X(ax), gBase + 2 * u); ctx.stroke();
+      if (ay !== null) { ctx.beginPath(); ctx.moveTo(X(-1.4), Y(ay)); ctx.lineTo(X(1.4), Y(ay)); ctx.stroke(); }
+      ctx.setLineDash([]);
+      if (ay !== null) { ctx.fillStyle = '#ffd23f'; ctx.beginPath(); ctx.arc(X(ax), Y(ay), 1.8 * u, 0, Math.PI * 2); ctx.fill(); }
+    }
+    if (S.phase === 'keep') {
+      ctx.fillStyle = '#0b2614cc'; ctx.beginPath(); ctx.roundRect(W / 2 - 34 * u, H - 34 * u, 68 * u, 8 * u, 2 * u); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.font = `800 ${3.4 * u}px system-ui`; ctx.textAlign = 'center'; ctx.fillText('In goal: pick a side!', W / 2, H - 28.6 * u);
+    }
+
+    // Ball: on the spot, or in flight towards the goal
+    let bx = W / 2, by = H - 10.5 * u, br = 2.4 * u;
+    if (S.shot) {
+      const f = S.shot, t = Math.min(1, (now - f.start) / (reduce ? 1 : 650));
+      const stop = f.k === 'saved' ? 0.92 : 1;
+      const p = Math.min(t, stop);
+      const ex = X(f.x), ey = Y(Math.min(f.y, 1.25));
+      bx = W / 2 + (ex - W / 2) * p; by = (H - 10.5 * u) + (ey - H + 10.5 * u) * p - Math.sin(Math.PI * p) * 4 * u; br = 2.4 * u * (1 - 0.55 * p);
+      if (f.k === 'saved' && t > stop) { bx += (t - stop) * 40 * u * (f.x < 0 ? -1 : 1); by += (t - stop) * 60 * u; }
+      if (f.k === 'post' && t > 0.85) { by += (t - 0.85) * 50 * u; bx -= (t - 0.85) * 30 * u * Math.sign(f.x || 1); }
+      if (t >= 1 && S.phase === 'flight') land();
+    }
+    if (S.phase !== 'idle' && S.phase !== 'over') {
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#1b1b1b'; ctx.beginPath(); ctx.arc(bx, by, br * 0.38, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#1b1b1b'; ctx.lineWidth = 0.2 * u; ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.stroke();
+    }
+    if (S.phase === 'result' && S.shot) {
+      const { who, k } = S.shot;
+      const txt = who === 'us' ? { goal: 'GOAL!', saved: 'SAVED', post: 'OFF THE POST', wide: 'WIDE', over: 'OVER THE BAR' }[k] : { goal: 'THEY SCORE', saved: 'GREAT SAVE!', wide: 'THEY MISS!' }[k];
+      const good = (who === 'us') === (k === 'goal');
+      ctx.fillStyle = good ? '#ffd23f' : '#ffffff';
+      ctx.font = `900 ${9 * u}px Impact, "Arial Black", sans-serif`; ctx.textAlign = 'center';
+      ctx.strokeStyle = '#0b2614'; ctx.lineWidth = 1.4 * u; ctx.lineJoin = 'round'; ctx.strokeText(txt, W / 2, H * 0.8); ctx.fillText(txt, W / 2, H * 0.8);
+    }
+    requestAnimationFrame(draw);
+  };
+  board(); requestAnimationFrame(draw);
+  setTimeout(() => $('start').focus(), 50);
+})();
+</script>
+</body>
+</html>
