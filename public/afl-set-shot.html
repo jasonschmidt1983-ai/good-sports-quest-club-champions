@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set Shot</title>
+<!-- AFL goal kicking for Good Sports Quest. Ten set shots from the mark: lock your aim, lock your power,
+     allow for the wind. Esc tells the game around it to close. Nothing is fetched. -->
+<style>
+:root{color-scheme:dark;--bg:#0e1a10;--ink:#e8f3e2;--muted:#a9c2a8;--board:#123d23;--sun:#ffd23f;--red:#d72a2a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:600 16px/1.5 system-ui,sans-serif;overflow-x:clip}
+h1,.big{font-family:Impact,"Arial Black",system-ui,sans-serif;font-weight:400}
+button{font:inherit}
+:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.wrap{max-width:980px;margin:0 auto;padding:12px max(3vw,10px) 20px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+h1{margin:0;font-size:clamp(26px,5vw,38px);line-height:1.05;letter-spacing:.5px}
+.sound{min-height:44px;padding:8px 16px;border-radius:999px;border:2px solid currentColor;background:transparent;color:var(--ink);cursor:pointer}
+.housing{background:var(--board);border-radius:22px;padding:12px;box-shadow:0 14px 40px #0003}
+.board{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;color:#fff;margin-bottom:10px}
+.cell{background:#0a2a17;border-radius:10px;padding:6px 4px;text-align:center}
+.cell b{display:block;font-family:Impact,"Arial Black",sans-serif;font-weight:400;font-size:clamp(20px,4.4vw,32px);line-height:1.1;font-variant-numeric:tabular-nums}
+.cell span{font-size:12px;opacity:.85}
+.kicks{display:flex;gap:6px;justify-content:center;align-items:center;color:#fff;font-size:13px;margin:-2px 0 10px;flex-wrap:wrap}
+.dot{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:#ffffff1f;font-size:12px;font-weight:800}
+.dot.g{background:var(--sun);color:#222}.dot.b{background:#2f9e44}.dot.m{background:var(--red)}
+.stage{position:relative;border-radius:14px;overflow:hidden;aspect-ratio:16/10;background:#7cc4f2;touch-action:manipulation;cursor:pointer}
+.stage:focus{outline:none}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.overlay{position:absolute;inset:0;display:grid;place-items:center;text-align:center;background:#0b2614b3;color:#fff;padding:20px}
+.overlay[hidden]{display:none}
+.panel{max-width:440px}
+.panel h2{font-family:Impact,"Arial Black",sans-serif;font-weight:400;font-size:clamp(32px,7vw,52px);line-height:1.05;margin:0 0 8px}
+.panel p{margin:0 0 16px;font-size:16px}
+.go{min-height:52px;padding:10px 30px;border:0;border-radius:999px;background:var(--sun);color:#1b2b12;font-family:Impact,"Arial Black",sans-serif;font-size:24px;cursor:pointer;box-shadow:0 5px 0 #b48c00}
+.go:active{transform:translateY(3px);box-shadow:0 2px 0 #b48c00}
+.help{display:flex;flex-wrap:wrap;gap:8px 18px;justify-content:center;margin-top:14px;color:var(--muted);font-size:15px}
+kbd{font:800 13px system-ui,sans-serif;border:2px solid currentColor;border-bottom-width:4px;border-radius:6px;padding:1px 7px}
+@media (max-width:600px){.stage{aspect-ratio:3/4}.cell span{font-size:11px}.housing{padding:8px;border-radius:16px}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="top">
+    <h1>Set Shot</h1>
+    <button class="sound" id="sound" type="button" aria-pressed="true">Sound on</button>
+  </div>
+  <section class="housing" aria-label="AFL goal kicking game">
+    <div class="board" aria-live="off">
+      <div class="cell"><b id="goals">0</b><span>Goals</span></div>
+      <div class="cell"><b id="behinds">0</b><span>Behinds</span></div>
+      <div class="cell"><b id="points">0</b><span>Points</span></div>
+      <div class="cell"><b id="kick">1/10</b><span>Kick</span></div>
+      <div class="cell"><b id="best">0</b><span>Best</span></div>
+    </div>
+    <div class="kicks" id="dots" aria-hidden="true"></div>
+    <div class="stage" id="stage" tabindex="-1" aria-label="Kick for goal. Press Space, Enter or tap to lock your aim, then again to lock your power.">
+      <canvas id="cv"></canvas>
+      <div class="overlay" id="overlay">
+        <div class="panel">
+          <h2 id="ovTitle">Line it up!</h2>
+          <p id="ovText">Ten set shots from the mark. Tap once to lock your aim, then again to lock your power. Watch the wind: aim into it.</p>
+          <button class="go" id="start" type="button">Kick off</button>
+        </div>
+      </div>
+    </div>
+    <p class="help"><span><kbd>Space</kbd> or <kbd>Enter</kbd> or tap: aim, then power</span><span><kbd>Esc</kbd> back to the grounds</span></p>
+  </section>
+  <p class="sr" id="live" aria-live="polite"></p>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const cv = $('cv'), ctx = cv.getContext('2d'), stage = $('stage');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const KICKS = 10;
+  const S = { phase: 'idle', n: 0, goals: 0, behinds: 0, results: [], aim: 0, power: 0, t0: 0, dist: 25, side: 0, wind: 0, flight: null, best: +(localStorage.getItem('gsq-afl-best') || 0), sound: true };
+  window.__aflSetShot = S;
+  $('best').textContent = S.best;
+
+  // ---- Sound: a thud for the kick, a crowd roar for a goal, a groan for a miss.
+  let ac = null;
+  const audio = () => { if (!S.sound) return null; ac = ac || new (window.AudioContext || window.webkitAudioContext)(); return ac; };
+  const thud = () => { const a = audio(); if (!a) return; const o = a.createOscillator(), g = a.createGain(); o.frequency.setValueAtTime(140, a.currentTime); o.frequency.exponentialRampToValueAtTime(50, a.currentTime + 0.15); g.gain.setValueAtTime(0.6, a.currentTime); g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + 0.2); o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + 0.22); };
+  const crowd = (loud) => { const a = audio(); if (!a) return; const len = a.sampleRate * (loud ? 1.6 : 0.8), buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.sin(Math.PI * i / len); const s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain(); f.type = 'bandpass'; f.frequency.value = loud ? 900 : 400; g.gain.value = loud ? 0.35 : 0.18; s.buffer = buf; s.connect(f).connect(g).connect(a.destination); s.start(); };
+  $('sound').onclick = () => { S.sound = !S.sound; $('sound').textContent = S.sound ? 'Sound on' : 'Sound off'; $('sound').setAttribute('aria-pressed', S.sound); };
+
+  // ---- Each kick gets harder: further out, wider angle, stronger wind.
+  const setUp = () => {
+    const k = S.n;
+    S.dist = 25 + k * 2.6 + Math.random() * 4;
+    S.side = (Math.random() * 2 - 1) * Math.min(1.6, 0.25 + k * 0.14);
+    S.wind = Math.round((Math.random() * 2 - 1) * Math.min(28, 4 + k * 2.5));
+    S.phase = 'aim'; S.t0 = performance.now(); S.flight = null;
+    const w = S.wind === 0 ? 'no wind' : `wind ${Math.abs(S.wind)} km/h blowing ${S.wind > 0 ? 'right' : 'left'}`;
+    say(`Kick ${k + 1} of ${KICKS}. ${Math.round(S.dist)} metres out, ${w}. Lock your aim.`);
+  };
+  const aimAt = (now) => { const sp = 1.1 + S.n * 0.08; return Math.sin((now - S.t0) / 1000 * sp * Math.PI) * 3.6; };
+  const powerAt = (now) => { const sp = 0.9 + S.n * 0.05; const x = ((now - S.t0) / 1000 * sp) % 2; return x < 1 ? x : 2 - x; };
+  const need = () => 0.35 + (S.dist - 25) / 60; // power needed to reach the line
+
+  const press = () => {
+    if (S.phase === 'aim') { S.aim = aimAt(performance.now()); S.phase = 'power'; S.t0 = performance.now(); say('Aim locked. Now your power.'); return; }
+    if (S.phase === 'power') { S.power = powerAt(performance.now()); kick(); }
+  };
+  const kick = () => {
+    thud();
+    // Where it crosses the goal line, in post widths: goal posts at ±1, behind posts at ±3. The wind carries it.
+    const x = S.aim + S.side * 0.35 + S.wind / 14 * (S.dist / 40);
+    const short = S.power < need();
+    const ax = Math.abs(x);
+    let res;
+    if (short) res = { k: 'm', pts: 0, say: 'Short! It falls before the line.' };
+    else if (Math.abs(ax - 1) < 0.07) res = { k: 'b', pts: 1, say: 'Hit the post! A behind.' };
+    else if (ax < 1) res = { k: 'g', pts: 6, say: 'Goal! Six points.' };
+    else if (ax < 3) res = { k: 'b', pts: 1, say: 'A behind. One point.' };
+    else res = { k: 'm', pts: 0, say: 'Out on the full. No score.' };
+    S.flight = { x: short ? x * 0.6 : x, short, t: 0, start: performance.now(), res };
+    S.phase = 'flight';
+  };
+  const land = () => {
+    const r = S.flight.res;
+    if (r.k === 'g') S.goals++; else if (r.k === 'b') S.behinds++;
+    S.results.push(r.k); S.n++;
+    if (r.k === 'g') crowd(true); else if (r.k === 'm') crowd(false);
+    score(); say(r.say);
+    S.phase = 'result';
+    setTimeout(() => { if (S.n >= KICKS) end(); else setUp(); }, reduce ? 700 : 1300);
+  };
+  const pts = () => S.goals * 6 + S.behinds;
+  const score = () => {
+    $('goals').textContent = S.goals; $('behinds').textContent = S.behinds; $('points').textContent = pts();
+    $('kick').textContent = `${Math.min(S.n + 1, KICKS)}/${KICKS}`;
+    $('dots').innerHTML = Array.from({ length: KICKS }, (_, i) => `<span class="dot ${S.results[i] || ''}">${S.results[i] === 'g' ? 'G' : S.results[i] === 'b' ? 'B' : S.results[i] === 'm' ? '×' : ''}</span>`).join('');
+  };
+  const end = () => {
+    S.phase = 'over';
+    const p = pts(), newBest = p > S.best;
+    if (newBest) { S.best = p; localStorage.setItem('gsq-afl-best', p); $('best').textContent = p; }
+    $('ovTitle').textContent = newBest ? 'New best!' : 'Full time';
+    $('ovText').textContent = `${S.goals}.${S.behinds} (${p}) from ${KICKS} set shots.${newBest ? '' : ` Your best is ${S.best}.`}`;
+    $('start').textContent = 'Kick again';
+    $('overlay').hidden = false; $('start').focus();
+    say(`Full time. ${S.goals} goals ${S.behinds} behinds, ${p} points.`);
+  };
+  const begin = () => {
+    Object.assign(S, { n: 0, goals: 0, behinds: 0, results: [] });
+    score(); $('overlay').hidden = true; stage.focus(); setUp();
+  };
+  const say = (t) => { $('live').textContent = t; };
+
+  $('start').onclick = begin;
+  stage.addEventListener('pointerdown', (e) => { if (e.target === cv) { e.preventDefault(); press(); } });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && window.parent !== window) { e.preventDefault(); window.parent.postMessage({ type: 'afl-set-shot:close' }, '*'); return; }
+    if ((e.key === ' ' || e.key === 'Enter') && $('overlay').hidden) { e.preventDefault(); press(); }
+  });
+
+  // ---- Drawing: behind the kicker, looking at the goals.
+  const size = () => { const r = stage.getBoundingClientRect(), d = Math.min(devicePixelRatio || 1, 2); cv.width = r.width * d; cv.height = r.height * d; };
+  new ResizeObserver(size).observe(stage); size();
+
+  const draw = (now) => {
+    const W = cv.width, H = cv.height, u = Math.min(W, H) / 100;
+    const hz = H * 0.38; // horizon
+    // Sky and crowd
+    let g = ctx.createLinearGradient(0, 0, 0, hz); g.addColorStop(0, '#5aa9e6'); g.addColorStop(1, '#cfe8f7');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, hz);
+    ctx.fillStyle = '#3d4f63'; ctx.fillRect(0, hz - 7 * u, W, 7 * u);
+    for (let i = 0; i < W / (1.6 * u); i++) { ctx.fillStyle = ['#e0b23c', '#1f6b45', '#ffffff', '#c94a3a', '#2c5aa0'][(i * 7) % 5]; ctx.fillRect(i * 1.6 * u, hz - 6.5 * u + ((i * 13) % 3) * u, 1.1 * u, 1.1 * u); }
+    ctx.fillStyle = '#f4f4ee'; ctx.fillRect(0, hz - 0.8 * u, W, 0.8 * u);
+    // Ground, mowed in stripes that run towards the goals
+    g = ctx.createLinearGradient(0, hz, 0, H); g.addColorStop(0, '#4f9a45'); g.addColorStop(1, '#2f7a36');
+    ctx.fillStyle = g; ctx.fillRect(0, hz, W, H - hz);
+    ctx.globalAlpha = 0.12; ctx.fillStyle = '#ffffff';
+    for (let i = -6; i <= 6; i += 2) { ctx.beginPath(); ctx.moveTo(W / 2 + i * 2.2 * u, hz); ctx.lineTo(W / 2 + (i + 1) * 2.2 * u, hz); ctx.lineTo(W / 2 + (i + 1) * 30 * u, H); ctx.lineTo(W / 2 + i * 30 * u, H); ctx.fill(); }
+    ctx.globalAlpha = 1;
+
+    // The goals: the kicker stands off to the side, so the posts sit off-centre.
+    const gx = W / 2 - S.side * 9 * u, unit = 5.2 * u * (40 / (S.dist + 15)); // pixels per post-gap
+    const base = hz + 1.5 * u;
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 0.6 * u;
+    ctx.beginPath(); ctx.moveTo(gx - 3.4 * unit, base); ctx.lineTo(gx + 3.4 * unit, base); ctx.stroke(); // goal line
+    ctx.strokeRect(gx - 1 * unit, base, 2 * unit, 1.6 * u); // goal square, foreshortened
+    const post = (x, h, pad) => {
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(gx + x * unit - 0.45 * u, base - h, 0.9 * u, h);
+      ctx.fillStyle = pad; ctx.fillRect(gx + x * unit - 0.8 * u, base - 2.8 * u, 1.6 * u, 2.8 * u);
+    };
+    post(-3, 15 * u, '#2c5aa0'); post(3, 15 * u, '#2c5aa0'); post(-1, 24 * u, '#c94a3a'); post(1, 24 * u, '#c94a3a');
+
+    // Wind sock
+    const wy = 9 * u, wx = W - 16 * u;
+    ctx.fillStyle = '#0b2614cc'; ctx.beginPath(); ctx.roundRect(wx - 12 * u, wy - 6 * u, 26 * u, 12 * u, 2 * u); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = `700 ${3.2 * u}px system-ui`; ctx.textAlign = 'center';
+    ctx.fillText(S.wind === 0 ? 'No wind' : `Wind ${Math.abs(S.wind)} km/h`, wx + u, wy - 1.4 * u);
+    if (S.wind !== 0) {
+      const len = 4 + Math.abs(S.wind) / 3, dir = Math.sign(S.wind);
+      ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 0.9 * u; ctx.beginPath(); ctx.moveTo(wx + u - dir * len / 2 * u, wy + 2.6 * u); ctx.lineTo(wx + u + dir * len / 2 * u, wy + 2.6 * u); ctx.stroke();
+      ctx.fillStyle = '#ffd23f'; ctx.beginPath(); ctx.moveTo(wx + u + dir * (len / 2 + 1.6) * u, wy + 2.6 * u); ctx.lineTo(wx + u + dir * len / 2 * u, wy + 1.2 * u); ctx.lineTo(wx + u + dir * len / 2 * u, wy + 4 * u); ctx.fill();
+    }
+    ctx.fillStyle = '#0b2614cc'; ctx.beginPath(); ctx.roundRect(4 * u, 3 * u, 24 * u, 7 * u, 2 * u); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.fillText(`${Math.round(S.dist)} m out`, 6 * u, 7.6 * u);
+
+    // Aim marker
+    const aim = S.phase === 'aim' ? aimAt(now) : S.aim;
+    if (S.phase === 'aim' || S.phase === 'power') {
+      const ax = gx + aim * unit;
+      ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 0.5 * u; ctx.setLineDash([1.5 * u, 1.2 * u]);
+      ctx.beginPath(); ctx.moveTo(W / 2, H - 14 * u); ctx.lineTo(ax, base - 12 * u); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = '#ffd23f'; ctx.beginPath(); ctx.arc(ax, base - 12 * u, 1.6 * u, 0, Math.PI * 2); ctx.fill();
+    }
+    // Power meter, with a tick at the power needed to make the distance
+    if (S.phase === 'power' || S.phase === 'flight' || S.phase === 'result') {
+      const p = S.phase === 'power' ? powerAt(now) : S.power;
+      const mx = W - 8 * u, my = H - 6 * u, mh = Math.min(H * 0.45, 46 * u);
+      ctx.fillStyle = '#0b2614cc'; ctx.fillRect(mx - 2.6 * u, my - mh - 1 * u, 5.2 * u, mh + 2 * u);
+      g = ctx.createLinearGradient(0, my, 0, my - mh); g.addColorStop(0, '#2f9e44'); g.addColorStop(0.6, '#ffd23f'); g.addColorStop(1, '#d72a2a');
+      ctx.fillStyle = g; ctx.fillRect(mx - 1.8 * u, my - mh * p, 3.6 * u, mh * p);
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(mx - 3 * u, my - mh * need() - 0.3 * u, 6 * u, 0.6 * u);
+      ctx.font = `700 ${2.6 * u}px system-ui`; ctx.textAlign = 'right'; ctx.fillText('Reach', mx - 3.4 * u, my - mh * need() + 0.9 * u);
+    }
+
+    // The kicker (from behind) and the ball in flight
+    const kx = W / 2, ky = H - 4 * u;
+    ctx.fillStyle = '#1f6b45'; ctx.beginPath(); ctx.roundRect(kx - 5 * u, ky - 18 * u, 10 * u, 12 * u, 3 * u); ctx.fill();
+    ctx.fillStyle = '#e0b23c'; ctx.fillRect(kx - 5 * u, ky - 14 * u, 10 * u, 2 * u);
+    ctx.fillStyle = '#ffffff'; ctx.font = `900 ${4.4 * u}px Impact, "Arial Black", sans-serif`; ctx.textAlign = 'center'; ctx.fillText('7', kx, ky - 7.6 * u);
+    ctx.fillStyle = '#d99d78'; ctx.beginPath(); ctx.arc(kx, ky - 21 * u, 3.4 * u, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#5a3b22'; ctx.beginPath(); ctx.arc(kx, ky - 22 * u, 3.4 * u, Math.PI, 0); ctx.fill();
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(kx - 4 * u, ky - 6 * u, 3 * u, 5 * u); ctx.fillRect(kx + 1 * u, ky - 6 * u, 3 * u, 5 * u);
+
+    let bx = kx + 4 * u, by = ky - 9 * u, bs = 2.6 * u, spin = 0;
+    if (S.flight) {
+      const f = S.flight, dur = reduce ? 1 : 1100;
+      f.t = Math.min(1, (now - f.start) / dur);
+      const t = f.t, endY = f.short ? base + (H - base) * 0.25 : base - 18 * u;
+      bx = (kx + 4 * u) + (gx + f.x * unit - kx - 4 * u) * t;
+      by = (ky - 9 * u) + (endY - ky + 9 * u) * t - Math.sin(Math.PI * t) * (f.short ? 16 : 28) * u;
+      bs = 2.6 * u * (1 - 0.7 * t); spin = t * 14;
+      if (f.t >= 1 && S.phase === 'flight') land();
+    }
+    if (S.phase !== 'idle' && S.phase !== 'over') {
+      ctx.save(); ctx.translate(bx, by); ctx.rotate(spin); ctx.fillStyle = '#9a3b1f';
+      ctx.beginPath(); ctx.ellipse(0, 0, bs * 1.45, bs, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#f4e6d0'; ctx.lineWidth = 0.3 * u; ctx.beginPath(); ctx.moveTo(-bs * 0.6, 0); ctx.lineTo(bs * 0.6, 0); ctx.stroke(); ctx.restore();
+    }
+    // Result banner
+    if (S.phase === 'result' && S.flight) {
+      const r = S.flight.res, txt = r.k === 'g' ? 'GOAL!' : r.k === 'b' ? 'BEHIND' : r.say.startsWith('Short') ? 'SHORT' : 'OUT ON THE FULL';
+      ctx.fillStyle = r.k === 'g' ? '#ffd23f' : r.k === 'b' ? '#ffffff' : '#ff8a80';
+      ctx.font = `900 ${11 * u}px Impact, "Arial Black", sans-serif`; ctx.textAlign = 'center';
+      ctx.strokeStyle = '#0b2614'; ctx.lineWidth = 1.4 * u; ctx.strokeText(txt, W / 2, H * 0.62); ctx.fillText(txt, W / 2, H * 0.62);
+    }
+    requestAnimationFrame(draw);
+  };
+  score(); requestAnimationFrame(draw);
+  setTimeout(() => $('start').focus(), 50);
+})();
+</script>
+</body>
+</html>
