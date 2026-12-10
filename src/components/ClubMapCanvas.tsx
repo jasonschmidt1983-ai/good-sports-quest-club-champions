@@ -7,8 +7,9 @@ import { findNextStep } from './next-step';
 import { sportCodeOf } from './sports';
 import { WelcomeGate, welcomeSeen } from './WelcomeGate';
 import { SPORT_GAMES, SportGameWindow, SportPrompt } from './SportChallenge';
+import { anyDialogOpen } from './useDialogKeys';
 import { GRANDSTAND, MAP_COLS, MAP_HEIGHT, MAP_ROWS, MAP_WIDTH, SENIOR_FENCE, TILE_SIZE } from './club-map-geometry';
-import { MessageSquare, Compass, Flag, BookOpen, Volume2, VolumeX, List, Award, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, RotateCcw, RotateCw, ZoomIn, ZoomOut } from 'lucide-react';
+import { MessageSquare, Compass, Flag, BookOpen, Trophy, Volume2, VolumeX, List, Award, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, RotateCcw, RotateCw, ZoomIn, ZoomOut } from 'lucide-react';
 
 // The 3D view loads only when someone switches to it, so the 2D game stays light.
 const ClubScene3D = lazy(() => import('./ClubScene3D'));
@@ -162,7 +163,7 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
   const [viewNote, setViewNote] = useState('');
   const [fieldGame, setFieldGame] = useState<'off' | 'ask' | 'play'>('off');
   const gameDeclined = useRef(false);
-  const onField = useRef(false);
+  const askedThisVisit = useRef(false);
   const animationFrameRef = useRef<number | null>(null);
 
   // Determine which zone player is in
@@ -285,17 +286,26 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
     if (!path.length && npc) { sounds.playSelectSound(); onInteractNPC(npc); }
   }, [findPath, isTileBlocked, onInteractNPC, stopAutoWalk]);
 
-  // Stepping onto the main ground offers the sport's mini-game, if it has one. Asked once per walk-on; "Not now" stops it for this visit.
+  // The main ground is everything inside its fence, the gate included. Stepping onto it offers the sport's
+  // mini-game: once per visit to the ground, as soon as no other card is open. "Not now" stops the offer for
+  // this session; the Play button in the location bar works whenever you're on the ground.
   const game = SPORT_GAMES[sportCodeOf(sport)];
+  const onGround = player.x >= 20 && player.x <= 31 && player.y >= 2 && player.y <= 13;
   useEffect(() => {
-    const inside = player.x >= 21 && player.x <= 30 && player.y >= 3 && player.y <= 12;
-    const entered = inside && !onField.current;
-    onField.current = inside;
-    if (entered && game && !gameDeclined.current && !showWelcome && fieldGame === 'off') {
+    if (!onGround) { askedThisVisit.current = false; return; }
+    if (askedThisVisit.current || !game || gameDeclined.current || showWelcome || fieldGame !== 'off') return;
+    // Walking over to talk to someone, or another card open: wait, checking twice a second, then ask.
+    const tryAsk = () => {
+      if (askedThisVisit.current || anyDialogOpen() || pendingTalkRef.current) return false;
+      askedThisVisit.current = true;
       stopAutoWalk();
       setFieldGame('ask');
-    }
-  }, [player.x, player.y, game, showWelcome, fieldGame, stopAutoWalk]);
+      return true;
+    };
+    if (tryAsk()) return;
+    const id = window.setInterval(() => { if (tryAsk()) window.clearInterval(id); }, 500);
+    return () => window.clearInterval(id);
+  }, [player.x, player.y, onGround, game, showWelcome, fieldGame, stopAutoWalk]);
   const closeFieldGame = useCallback(() => setFieldGame('off'), []);
 
   useEffect(() => {
@@ -491,6 +501,15 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
 
         {/* Quick action buttons */}
         <div className="flex flex-wrap items-center gap-2">
+          {game && onGround && (
+            <button
+              onClick={() => setFieldGame('play')}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg transition-colors"
+            >
+              <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Play {game.title}</span>
+            </button>
+          )}
           <button
             onClick={() => setShowWelcome(true)}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-300 hover:text-white bg-slate-700/60 hover:bg-slate-700 rounded-lg transition-colors border border-slate-600/50"
