@@ -252,7 +252,7 @@ kbd{font:800 13px system-ui,sans-serif;border:2px solid currentColor;border-bott
       const r = S.flight.res, txt = r.k === 'g' ? 'GOAL!' : r.k === 'b' ? 'BEHIND' : r.say.startsWith('Short') ? 'SHORT' : 'OUT ON THE FULL';
       ctx.fillStyle = r.k === 'g' ? '#ffd23f' : r.k === 'b' ? '#ffffff' : '#ff8a80';
       ctx.font = `900 ${11 * u}px Impact, "Arial Black", sans-serif`; ctx.textAlign = 'center';
-      ctx.strokeStyle = '#0b2614'; ctx.lineWidth = 1.4 * u; ctx.strokeText(txt, W / 2, H * 0.62); ctx.fillText(txt, W / 2, H * 0.62);
+      ctx.strokeStyle = '#0b2614'; ctx.lineWidth = 1.4 * u; ctx.lineJoin = 'round'; ctx.strokeText(txt, W / 2, H * 0.62); ctx.fillText(txt, W / 2, H * 0.62);
     }
     requestAnimationFrame(draw);
   };
