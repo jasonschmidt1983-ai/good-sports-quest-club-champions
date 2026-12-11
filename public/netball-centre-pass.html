@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Centre Pass</title>
+<!-- Netball for Good Sports Quest. Work the ball from the centre pass to the circle and score, playing by the rules:
+     three seconds to pass, players stay in their zones, the ball can't skip a whole third, and only the shooters
+     shoot. Esc tells the game around it to close. Nothing is fetched. -->
+<style>
+:root{color-scheme:dark;--bg:#0e1a10;--ink:#e8f3e2;--muted:#a9c2a8;--board:#123d23;--sun:#ffd23f;--red:#d72a2a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:600 16px/1.5 system-ui,sans-serif;overflow-x:clip}
+h1{font-family:Impact,"Arial Black",system-ui,sans-serif;font-weight:400}
+button{font:inherit}
+:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.wrap{max-width:980px;margin:0 auto;padding:12px max(3vw,10px) 20px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+h1{margin:0;font-size:clamp(26px,5vw,38px);line-height:1.05;letter-spacing:.5px}
+.sound{min-height:44px;padding:8px 16px;border-radius:999px;border:2px solid currentColor;background:transparent;color:var(--ink);cursor:pointer}
+.housing{background:var(--board);border-radius:22px;padding:12px;box-shadow:0 14px 40px #0003}
+.board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;color:#fff;margin-bottom:10px}
+.cell{background:#0a2a17;border-radius:10px;padding:6px 4px;text-align:center}
+.cell b{display:block;font-family:Impact,"Arial Black",sans-serif;font-weight:400;font-size:clamp(20px,4.4vw,32px);line-height:1.1;font-variant-numeric:tabular-nums}
+.cell span{font-size:12px;opacity:.85}
+.stage{position:relative;border-radius:14px;overflow:hidden;aspect-ratio:2/1.15;background:#24506b}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:pointer}
+.overlay{position:absolute;inset:0;display:grid;place-items:center;text-align:center;background:#0b2614c4;color:#fff;padding:16px}
+.overlay[hidden]{display:none}
+.panel{max-width:480px}
+.panel h2{font-family:Impact,"Arial Black",sans-serif;font-weight:400;font-size:clamp(30px,7vw,50px);line-height:1.05;margin:0 0 8px}
+.panel p{margin:0 0 14px;font-size:15px}
+.go{min-height:52px;padding:10px 30px;border:0;border-radius:999px;background:var(--sun);color:#1b2b12;font-family:Impact,"Arial Black",sans-serif;font-size:24px;cursor:pointer;box-shadow:0 5px 0 #b48c00}
+.msg{min-height:48px;margin:10px 0 8px;padding:8px 12px;border-radius:10px;background:#0a2a17;color:#fff;font-size:15px;display:flex;align-items:center;gap:8px}
+.msg b{color:var(--sun)}
+.opts{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.opt{min-height:52px;border-radius:12px;border:2px solid #ffffff55;background:#0a2a17;color:#fff;font-weight:800;cursor:pointer;text-align:left;padding:6px 10px;line-height:1.2}
+.opt small{display:block;font-weight:600;font-size:13px}
+.opt.open{border-color:#69db7c}.opt.open small{color:#8ce99a}
+.opt.covered{border-color:#ff8787}.opt.covered small{color:#ffa8a8}
+.opt.shoot{background:var(--sun);color:#1b2b12;border-color:var(--sun)}.opt.shoot small{color:#3b4a12}
+.opt:disabled{opacity:.45;cursor:default}
+.help{display:flex;flex-wrap:wrap;gap:8px 18px;justify-content:center;margin-top:12px;color:var(--muted);font-size:15px}
+kbd{font:800 13px system-ui,sans-serif;border:2px solid currentColor;border-bottom-width:4px;border-radius:6px;padding:1px 7px}
+@media (max-width:600px){.housing{padding:8px;border-radius:16px}.cell span{font-size:11px}.opts{grid-template-columns:1fr 1fr}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="top">
+    <h1>Centre Pass</h1>
+    <button class="sound" id="sound" type="button" aria-pressed="true">Sound on</button>
+  </div>
+  <section class="housing" aria-label="Netball passing game">
+    <div class="board">
+      <div class="cell"><b id="goals">0</b><span>Goals</span></div>
+      <div class="cell"><b id="attack">1/6</b><span>Centre pass</span></div>
+      <div class="cell"><b id="turnovers">0</b><span>Turnovers</span></div>
+      <div class="cell"><b id="best">0</b><span>Best</span></div>
+    </div>
+    <div class="stage" id="stage">
+      <canvas id="cv" aria-hidden="true"></canvas>
+      <div class="overlay" id="overlay">
+        <div class="panel">
+          <h2 id="ovTitle">Centre pass!</h2>
+          <p id="ovText">Six centre passes. Get the ball to your Goal Shooter or Goal Attack in the circle, then shoot. Pass to a teammate who's open (green), not one who's covered (red). The first catch from the centre pass must be in the centre third. You've got three seconds each time, the ball can't skip a whole third, and only GS and GA can shoot.</p>
+          <button class="go" id="start" type="button">Whistle</button>
+        </div>
+      </div>
+    </div>
+    <div class="msg" id="msg" aria-live="polite">Press Whistle to start.</div>
+    <div class="opts" id="opts" role="group" aria-label="Pass or shoot"></div>
+    <p class="help"><span><kbd>1</kbd>–<kbd>4</kbd> or the buttons or tap a player: pass</span><span><kbd>S</kbd> shoot</span><span><kbd>Esc</kbd> back to the grounds</span></p>
+  </section>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const cv = $('cv'), ctx = cv.getContext('2d'), stage = $('stage');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const ATTACKS = 6, HOLD = 3000;
+  // Court space: x 0..1 (our attacking end on the right), y 0..1. Thirds at 1/3 and 2/3. Goal circle round (1, 0.5).
+  const CIRCLE_R = 0.16, POST = { x: 0.985, y: 0.5 };
+  const inCircle = (p) => Math.hypot((p.x - POST.x) * 2, p.y - POST.y) < CIRCLE_R * 2 && p.x > 0.84;
+  const third = (x) => (x < 1 / 3 ? 0 : x < 2 / 3 ? 1 : 2);
+  // Where each position may go (in x), and whether it may enter the attacking circle.
+  const ZONES = {
+    GS: { min: 0.67, max: 0.99, circle: true, name: 'Goal Shooter' },
+    GA: { min: 0.34, max: 0.99, circle: true, name: 'Goal Attack' },
+    WA: { min: 0.34, max: 0.98, circle: false, name: 'Wing Attack' },
+    C: { min: 0.02, max: 0.98, circle: false, name: 'Centre' },
+    WD: { min: 0.02, max: 0.66, circle: false, name: 'Wing Defence' },
+  };
+  const ORDER = ['GS', 'GA', 'WA', 'C', 'WD'];
+  const S = { phase: 'idle', attack: 0, goals: 0, turnovers: 0, team: {}, def: {}, holder: 'C', heldAt: 0, ball: null, best: +(localStorage.getItem('gsq-netball-best') || 0), sound: true };
+  window.__netballCentrePass = S;
+  $('best').textContent = S.best;
+
+  let ac = null;
+  const audio = () => { if (!S.sound) return null; ac = ac || new (window.AudioContext || window.webkitAudioContext)(); return ac; };
+  const beep = (f, d, v = 0.25, type = 'sine') => { const a = audio(); if (!a) return; const o = a.createOscillator(), g = a.createGain(); o.type = type; o.frequency.value = f; g.gain.setValueAtTime(v, a.currentTime); g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + d); o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + d + 0.02); };
+  const whistle = () => { beep(2100, 0.35, 0.18, 'square'); };
+  const catchSound = () => beep(220, 0.08, 0.35);
+  const cheer = () => { beep(660, 0.15); setTimeout(() => beep(880, 0.25), 120); };
+  $('sound').onclick = () => { S.sound = !S.sound; $('sound').textContent = S.sound ? 'Sound on' : 'Sound off'; $('sound').setAttribute('aria-pressed', S.sound); };
+
+  const clampZone = (pos, p) => {
+    const z = ZONES[pos];
+    p.x = Math.max(z.min, Math.min(z.max, p.x)); p.y = Math.max(0.06, Math.min(0.94, p.y));
+    if (!z.circle && inCircle(p)) p.x = 0.84;
+    if (pos === 'C' && Math.hypot((p.x - 0.015) * 2, p.y - 0.5) < CIRCLE_R * 2) p.x = 0.17; // C stays out of both circles
+    return p;
+  };
+  // Teammates lead into space ahead of the ball; defenders shadow them, sometimes getting a hand in front.
+  const pickTarget = (pos) => {
+    const b = S.team[S.holder], z = ZONES[pos];
+    if (S.firstPass && pos !== 'GS') return clampZone(pos, { x: 0.37 + Math.random() * 0.26, y: 0.12 + Math.random() * 0.76 });
+    const ahead = pos === 'GS' ? 0.88 + Math.random() * 0.1 : pos === 'GA' ? Math.min(0.97, b.x + 0.15 + Math.random() * 0.3) : pos === 'WD' ? b.x - 0.1 - Math.random() * 0.15 : b.x + (Math.random() - 0.25) * 0.35;
+    return clampZone(pos, { x: Math.max(z.min, ahead), y: 0.12 + Math.random() * 0.76 });
+  };
+  const setUp = () => {
+    S.team = {
+      GS: { x: 0.8, y: 0.4 }, GA: { x: 0.62, y: 0.68 }, WA: { x: 0.6, y: 0.25 }, C: { x: 0.5, y: 0.5 }, WD: { x: 0.4, y: 0.82 },
+    };
+    ORDER.forEach((p) => { const t = S.team[p]; t.tx = t.x; t.ty = t.y; t.next = 0; S.def[p] = { x: t.x + 0.04, y: t.y + 0.05, lag: 0.6 + Math.random() * 0.8, press: Math.random() }; });
+    S.holder = 'C'; S.heldAt = performance.now(); S.ball = null; S.phase = 'play'; S.firstPass = true;
+    whistle();
+    say(`Centre pass ${S.attack + 1} of ${ATTACKS}. You're the Centre. The first catch must be in the centre third.`);
+  };
+  const covered = (pos) => {
+    const t = S.team[pos], d = S.def[pos];
+    return Math.hypot((t.x - d.x) * 2, t.y - d.y) < 0.11;
+  };
+  const shootable = () => (S.holder === 'GS' || S.holder === 'GA') && inCircle(S.team[S.holder]);
+  const superShot = () => Math.hypot((S.team[S.holder].x - POST.x) * 2, S.team[S.holder].y - POST.y) > CIRCLE_R * 1.2;
+
+  const pass = (to) => {
+    if (S.phase !== 'play' || to === S.holder || !S.team[to]) return;
+    const from = S.team[S.holder], dest = S.team[to];
+    let fault = null;
+    if (Math.abs(third(from.x) - third(dest.x)) > 1) fault = 'The ball went over a whole third without being touched. Free pass to the other team.';
+    else if (S.firstPass && third(dest.x) !== 1) fault = 'On a centre pass the first catch must be in the centre third. Free pass to the other team.';
+    else if (covered(to)) fault = `Intercepted! ${ZONES[to].name} was covered.`;
+    S.ball = { from: { x: from.x, y: from.y }, to, start: performance.now(), fault };
+    S.phase = 'pass';
+  };
+  const shoot = () => {
+    if (S.phase !== 'play' || !shootable()) return;
+    const t = S.team[S.holder], d = Math.hypot((t.x - POST.x) * 2, t.y - POST.y) / (CIRCLE_R * 2);
+    const chance = 0.92 - d * 0.35 - (covered(S.holder) ? 0.25 : 0);
+    const worth = superShot() ? 2 : 1;
+    S.ball = { from: { x: t.x, y: t.y }, to: 'post', start: performance.now(), goal: Math.random() < chance, worth };
+    S.phase = 'shot';
+  };
+  const turnover = (why) => { S.turnovers++; S.phase = 'over-attack'; say(why); beep(160, 0.3, 0.25, 'sawtooth'); board(); setTimeout(nextAttack, reduce ? 900 : 1800); };
+  const nextAttack = () => { S.attack++; board(); if (S.attack >= ATTACKS) end(); else setUp(); };
+  const end = () => {
+    S.phase = 'over';
+    const pts = S.goals, newBest = pts > S.best;
+    if (newBest) { S.best = pts; localStorage.setItem('gsq-netball-best', pts); $('best').textContent = pts; }
+    $('ovTitle').textContent = newBest ? 'New best!' : 'Final whistle';
+    $('ovText').textContent = `${pts} goal point${pts === 1 ? '' : 's'} from ${ATTACKS} centre passes, with ${S.turnovers} turnover${S.turnovers === 1 ? '' : 's'}.${newBest ? '' : ` Your best is ${S.best}.`}`;
+    $('start').textContent = 'Play again';
+    $('overlay').hidden = false; $('start').focus();
+    say(`Final whistle. ${pts} goal points.`); options();
+  };
+  const begin = () => { Object.assign(S, { attack: 0, goals: 0, turnovers: 0 }); board(); $('overlay').hidden = true; setUp(); options(); };
+  const board = () => { $('goals').textContent = S.goals; $('attack').textContent = `${Math.min(S.attack + 1, ATTACKS)}/${ATTACKS}`; $('turnovers').textContent = S.turnovers; };
+  const say = (t) => { $('msg').innerHTML = t; };
+
+  // The pass and shoot buttons: rebuilt when who's open changes, so the focused one keeps focus.
+  let lastKey = '';
+  const options = () => {
+    const box = $('opts');
+    if (S.phase !== 'play') { if (lastKey !== 'none') { box.querySelectorAll('button').forEach((b) => { b.disabled = true; }); lastKey = 'none'; } return; }
+    const list = ORDER.filter((p) => p !== S.holder);
+    const wrongThird = (p) => S.firstPass && third(S.team[p].x) !== 1;
+    const key = S.holder + list.map((p) => (wrongThird(p) ? 2 : covered(p) ? 1 : 0)).join('') + (shootable() ? 's' + (superShot() ? 2 : 1) : '');
+    if (key === lastKey) return;
+    lastKey = key;
+    const focused = document.activeElement?.dataset?.to;
+    box.innerHTML = '';
+    if (shootable()) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'opt shoot'; b.dataset.to = 'shoot';
+      b.innerHTML = `Shoot <small>${superShot() ? 'Super Shot: 2 points' : '1 point'} · S</small>`;
+      b.onclick = shoot; box.append(b);
+    }
+    list.forEach((p, i) => {
+      const w = wrongThird(p), c = w || covered(p), b = document.createElement('button');
+      const state = w ? 'not in centre third' : c ? 'covered' : 'open';
+      b.type = 'button'; b.className = `opt ${c ? 'covered' : 'open'}`; b.dataset.to = p;
+      b.innerHTML = `${i + 1}. ${p} <small>${ZONES[p].name} · ${state}</small>`;
+      b.setAttribute('aria-label', `Pass to ${ZONES[p].name}, ${state}. Key ${i + 1}.`);
+      b.onclick = () => pass(p); box.append(b);
+    });
+    if (focused) box.querySelector(`[data-to="${focused}"]`)?.focus();
+  };
+
+  $('start').onclick = begin;
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && window.parent !== window) { e.preventDefault(); window.parent.postMessage({ type: 'netball-centre-pass:close' }, '*'); return; }
+    if (S.phase !== 'play') return;
+    const n = +e.key;
+    if (n >= 1 && n <= 4) { const list = ORDER.filter((p) => p !== S.holder); e.preventDefault(); pass(list[n - 1]); }
+    else if (e.key === 's' || e.key === 'S') { e.preventDefault(); shoot(); }
+  });
+  cv.addEventListener('pointerdown', (e) => {
+    if (S.phase !== 'play') return;
+    const r = cv.getBoundingClientRect(), g = geo();
+    const px = (e.clientX - r.left) * (cv.width / r.width), py = (e.clientY - r.top) * (cv.height / r.height);
+    let best = null, bd = Infinity;
+    ORDER.forEach((p) => { const t = S.team[p], d = Math.hypot(g.X(t.x) - px, g.Y(t.y) - py); if (d < bd) { bd = d; best = p; } });
+    if (best === S.holder && shootable()) shoot(); else if (best && bd < g.h * 0.12) pass(best);
+  });
+
+  const size = () => { const r = stage.getBoundingClientRect(), d = Math.min(devicePixelRatio || 1, 2); cv.width = r.width * d; cv.height = r.height * d; };
+  new ResizeObserver(size).observe(stage); size();
+  const geo = () => { const W = cv.width, H = cv.height, m = Math.min(W, H) * 0.05, w = W - m * 2, h = H - m * 2; return { W, H, m, w, h, X: (x) => m + x * w, Y: (y) => m + y * h }; };
+
+  let last = performance.now();
+  const draw = (now) => {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const g = geo(), { W, H, m, w, h, X, Y } = g, u = Math.min(W, H) / 100 * (cv.getBoundingClientRect().width < 520 ? 1.6 : 1);
+    // Court
+    ctx.fillStyle = '#1d4a63'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#2a6b8f'; ctx.fillRect(m, m, w, h);
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 0.5 * u; ctx.strokeRect(m, m, w, h);
+    [1 / 3, 2 / 3].forEach((t) => { ctx.beginPath(); ctx.moveTo(X(t), m); ctx.lineTo(X(t), m + h); ctx.stroke(); });
+    ctx.beginPath(); ctx.arc(X(0.5), Y(0.5), 2.2 * u, 0, Math.PI * 2); ctx.stroke();
+    [[1, -1], [0, 1]].forEach(([side, dir]) => { ctx.beginPath(); ctx.ellipse(X(side), Y(0.5), CIRCLE_R * w, CIRCLE_R * 2 * h * (w / h) / 2, 0, dir < 0 ? Math.PI / 2 : -Math.PI / 2, dir < 0 ? Math.PI * 1.5 : Math.PI / 2); ctx.stroke(); });
+    // Super Shot zone shading in the attacking circle
+    ctx.save(); ctx.globalAlpha = 0.14; ctx.fillStyle = '#ffd23f'; ctx.beginPath(); ctx.ellipse(X(1), Y(0.5), CIRCLE_R * w, CIRCLE_R * w, 0, Math.PI / 2, Math.PI * 1.5); ctx.fill();
+    ctx.fillStyle = '#2a6b8f'; ctx.globalAlpha = 1; ctx.beginPath(); ctx.ellipse(X(1), Y(0.5), CIRCLE_R * w * 0.6, CIRCLE_R * w * 0.6, 0, Math.PI / 2, Math.PI * 1.5); ctx.fill(); ctx.restore();
+    ctx.beginPath(); ctx.ellipse(X(1), Y(0.5), CIRCLE_R * w, CIRCLE_R * w, 0, Math.PI / 2, Math.PI * 1.5); ctx.stroke();
+    ctx.fillStyle = '#ffd23f'; ctx.font = `800 ${2.8 * u}px system-ui`; ctx.textAlign = 'center'; ctx.globalAlpha = 0.85; ctx.fillText('SUPER SHOT', X(0.87), Y(0.5) + CIRCLE_R * w + 3.2 * u); ctx.globalAlpha = 1;
+    ctx.strokeStyle = '#ffffff'; ctx.beginPath(); ctx.ellipse(X(0), Y(0.5), CIRCLE_R * w, CIRCLE_R * w, 0, -Math.PI / 2, Math.PI / 2); ctx.stroke();
+    // Posts
+    [[1, 0.5], [0, 0.5]].forEach(([x, y]) => { ctx.fillStyle = '#f4f4f0'; ctx.beginPath(); ctx.arc(X(x), Y(y), 1.1 * u, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#e8742c'; ctx.lineWidth = 0.5 * u; ctx.beginPath(); ctx.arc(X(x) - (x ? 1.6 : -1.6) * u, Y(y), 1.4 * u, 0, Math.PI * 2); ctx.stroke(); });
+
+    // Movement
+    if (S.phase === 'play' || S.phase === 'pass') {
+      ORDER.forEach((p) => {
+        const t = S.team[p];
+        if (p !== S.holder && (now > t.next)) { const n = pickTarget(p); t.tx = n.x; t.ty = n.y; t.next = now + 900 + Math.random() * 900; }
+        if (p !== S.holder) { const sp = reduce ? 0.12 : 0.22; t.x += Math.sign(t.tx - t.x) * Math.min(Math.abs(t.tx - t.x), sp * dt); t.y += Math.sign(t.ty - t.y) * Math.min(Math.abs(t.ty - t.y), sp * 1.6 * dt); clampZone(p, t); }
+        const d = S.def[p];
+        // Defenders: close down with a lag; some times they get right on their player, some times they're a step off.
+        const off = Math.sin(now / 900 + d.lag * 7) * 0.07 * (1 - d.press * 0.5);
+        const gx = t.x + 0.035 + off, gy = t.y + Math.cos(now / 700 + d.lag * 5) * 0.06;
+        d.x += (gx - d.x) * Math.min(1, dt * (1.2 + d.lag)); d.y += (gy - d.y) * Math.min(1, dt * (1.2 + d.lag));
+      });
+    }
+    // Defenders, then our players
+    ORDER.forEach((p) => {
+      const d = S.def[p]; if (!d) return;
+      ctx.fillStyle = '#7a5bb5'; ctx.beginPath(); ctx.arc(X(d.x), Y(d.y), 2.6 * u, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#b197fc'; ctx.lineWidth = 0.6 * u; ctx.beginPath(); ctx.moveTo(X(d.x) - 3.4 * u, Y(d.y) - 1.4 * u); ctx.lineTo(X(d.x) + 3.4 * u, Y(d.y) - 1.4 * u); ctx.stroke();
+    });
+    ORDER.forEach((p, i) => {
+      const t = S.team[p]; if (!t) return;
+      const c = p !== S.holder && (covered(p) || (S.firstPass && S.phase === 'play' && third(t.x) !== 1));
+      ctx.fillStyle = '#1f6b45'; ctx.beginPath(); ctx.arc(X(t.x), Y(t.y), 3 * u, 0, Math.PI * 2); ctx.fill();
+      ctx.lineWidth = 0.7 * u; ctx.strokeStyle = p === S.holder ? '#ffd23f' : c ? '#ff6b6b' : '#69db7c'; ctx.beginPath(); ctx.arc(X(t.x), Y(t.y), 3.8 * u, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.font = `900 ${2.4 * u}px system-ui`; ctx.textAlign = 'center'; ctx.fillText(p, X(t.x), Y(t.y) + 0.9 * u);
+      if (p !== S.holder && S.phase === 'play') { const k = ORDER.filter((q) => q !== S.holder).indexOf(p) + 1; ctx.fillStyle = '#0b2614'; ctx.beginPath(); ctx.arc(X(t.x) + 3.4 * u, Y(t.y) - 3.4 * u, 1.7 * u, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#fff'; ctx.font = `800 ${2 * u}px system-ui`; ctx.fillText(k, X(t.x) + 3.4 * u, Y(t.y) - 2.7 * u); }
+    });
+    // Three-second ring round the ball holder
+    if (S.phase === 'play') {
+      const t = S.team[S.holder], left = 1 - (now - S.heldAt) / HOLD;
+      ctx.strokeStyle = left > 0.34 ? '#ffd23f' : '#ff6b6b'; ctx.lineWidth = 0.9 * u; ctx.beginPath(); ctx.arc(X(t.x), Y(t.y), 5.2 * u, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0, left)); ctx.stroke();
+      if (left <= 0) turnover('Held too long! Three seconds is the limit. Free pass to the other team.');
+    }
+    // Ball
+    let bx, by;
+    if (S.ball && (S.phase === 'pass' || S.phase === 'shot')) {
+      const b = S.ball, dur = reduce ? 1 : S.phase === 'shot' ? 700 : 380, t = Math.min(1, (now - b.start) / dur);
+      const to = b.to === 'post' ? POST : S.team[b.to];
+      bx = b.from.x + (to.x - b.from.x) * t; by = b.from.y + (to.y - b.from.y) * t;
+      if (b.fault && t > 0.55) { const d = S.def[b.to]; bx = d.x; by = d.y; }
+      if (t >= 1) {
+        if (S.phase === 'pass') {
+          if (b.fault) turnover(b.fault);
+          else { S.firstPass = false; S.holder = b.to; S.heldAt = performance.now(); S.phase = 'play'; catchSound(); S.team[b.to].tx = S.team[b.to].x; say(`${ZONES[b.to].name} has it.${shootable() ? ' In the circle: shoot, or pass.' : (b.to === 'WA' || b.to === 'C') && S.team[b.to].x > 0.75 ? ' Only GS and GA can shoot. Get it to them.' : ''}`); }
+        } else {
+          if (b.goal) { S.goals += b.worth; cheer(); say(`<b>Goal!</b> ${b.worth === 2 ? 'A Super Shot: 2 points.' : '1 point.'}`); }
+          else { beep(180, 0.3, 0.2, 'triangle'); say('Missed. The rebound goes to the other team.'); }
+          S.phase = 'over-attack'; board(); setTimeout(nextAttack, reduce ? 900 : 1800);
+        }
+      }
+    } else if (S.team[S.holder] && S.phase !== 'idle' && S.phase !== 'over') { bx = S.team[S.holder].x + 0.012; by = S.team[S.holder].y - 0.035; }
+    if (bx !== undefined) { ctx.fillStyle = '#f3e26a'; ctx.beginPath(); ctx.arc(X(bx), Y(by), 1.5 * u, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#7a6a10'; ctx.lineWidth = 0.25 * u; ctx.stroke(); }
+    options();
+    requestAnimationFrame(draw);
+  };
+  setUp(); S.phase = 'idle'; board(); requestAnimationFrame(draw);
+  setTimeout(() => $('start').focus(), 50);
+})();
+</script>
+</body>
+</html>

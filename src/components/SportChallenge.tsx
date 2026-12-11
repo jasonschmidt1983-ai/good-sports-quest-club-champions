@@ -26,6 +26,16 @@ export const SPORT_GAMES: Partial<Record<SportCode, SportGame>> = {
     blurb: 'A penalty shootout against the visitors. Pick your spot, then go in goal and dive for theirs.',
     closeType: 'soccer-spot-kick:close',
   },
+  netball: {
+    file: 'netball-centre-pass.html', title: 'Centre Pass', ask: 'Test your passing?', play: 'Take the centre pass',
+    blurb: 'Work the ball from the centre pass to the circle and score. Pick the open teammate before the defender closes them down.',
+    closeType: 'netball-centre-pass:close',
+  },
+  rugby: {
+    file: 'rugby-run-it.html', title: 'Run It', ask: 'Test your running game?', play: 'Run it',
+    blurb: 'Carry the ball up the field and score a try. Step round the tacklers, and only pass backwards or flat.',
+    closeType: 'rugby-run-it:close',
+  },
 };
 
 // Asked when the player walks onto the main ground.

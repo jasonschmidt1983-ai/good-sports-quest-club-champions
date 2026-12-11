@@ -24,6 +24,7 @@ export interface ClubScene3DProps {
   badgeNpcId?: string | null; // the teammate holding up a badge you just earned
   sport: SportCode; // builds the main field, posts and ball
   clubName: string; // on the clubhouse sign and the arrival banner
+  holdTour?: boolean; // true while a card covers the view: the arrival tour waits until it's gone
   collision: number[][];
   quarter: number; // 0 = camera south of the player, 1 = east, 2 = north, 3 = west
   zoom: number;
@@ -997,7 +998,13 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
     // ---------- Camera, fading, tags ----------
     let yaw = latest.current.quarter * (Math.PI / 2);
     // The arrival tour plays the first time someone opens the 3D view, unless they prefer less motion.
-    let tour: number | null = !reduceMotion && !tourSeen() ? performance.now() : null;
+    // It waits while a card (the welcome) covers the view, so a new player sees it once the welcome closes.
+    let tour: number | null = null;
+    let tourPending = !reduceMotion && !tourSeen();
+    const startTourWhenClear = () => {
+      if (!tourPending || latest.current.holdTour) return;
+      tourPending = false; tour = performance.now(); setTouring(true);
+    };
     const tourPos = new THREE.Vector3(), tourLook = new THREE.Vector3();
     const endTour = () => {
       if (tour === null) return;
@@ -1006,7 +1013,7 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
       setTouring(false);
     };
     endTourRef.current = endTour;
-    if (tour !== null) setTouring(true);
+    startTourWhenClear();
     // Any key skips the tour; the key still does its usual job.
     const skipKey = () => endTour();
     window.addEventListener('keydown', skipKey, true);
@@ -1184,6 +1191,7 @@ export const ClubScene3D: React.FC<ClubScene3DProps> = (props) => {
     const started = last; let avgDt = 1 / 60, slowSince = 0;
     aim(0, true);
     const frame = (now: number) => {
+      startTourWhenClear();
       const rawDt = (now - last) / 1000;
       const dt = Math.min(0.05, rawDt); last = now;
       // Slow device? After a short warm-up, drop resolution, then switch off the extra lights.

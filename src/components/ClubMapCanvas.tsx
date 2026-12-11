@@ -11,14 +11,21 @@ import { anyDialogOpen } from './useDialogKeys';
 import { GRANDSTAND, MAP_COLS, MAP_HEIGHT, MAP_ROWS, MAP_WIDTH, SENIOR_FENCE, TILE_SIZE } from './club-map-geometry';
 import { MessageSquare, Compass, Flag, BookOpen, Trophy, Volume2, VolumeX, List, Award, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, RotateCcw, RotateCw, ZoomIn, ZoomOut } from 'lucide-react';
 
-// The 3D view loads only when someone switches to it, so the 2D game stays light.
+// The 3D view loads in its own chunk, so a player who picks the 2D map never downloads it.
 const ClubScene3D = lazy(() => import('./ClubScene3D'));
 type View = '2d' | '3d';
 type Dir = 'up' | 'down' | 'left' | 'right';
 const CLOCK: Dir[] = ['up', 'right', 'down', 'left'];
 const STEP: Record<Dir, [number, number]> = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 const VIEW_KEY = 'gsq-map-view';
-const readView = (): View => { try { return window.localStorage.getItem(VIEW_KEY) === '3d' ? '3d' : '2d'; } catch { return '2d'; } };
+const canDo3D = () => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; } };
+// Start in 3D, unless the player chose the 2D map before or the device can't show 3D.
+const readView = (): View => {
+  let saved: string | null = null;
+  try { saved = window.localStorage.getItem(VIEW_KEY); } catch { /* storage blocked */ }
+  if (saved === '2d') return '2d';
+  return canDo3D() ? '3d' : '2d';
+};
 
 // Draw at the screen's pixel density (capped at 2x) so signs and name plates stay sharp.
 const RENDER_SCALE = typeof window === 'undefined' ? 1 : Math.min(2, Math.max(1, Math.round(window.devicePixelRatio || 1)));
@@ -589,6 +596,7 @@ export const ClubMapCanvas: React.FC<ClubMapCanvasProps> = ({
               key={`${sportCodeOf(sport)}|${clubName}`}
               sport={sportCodeOf(sport)}
               clubName={clubName}
+              holdTour={showWelcome}
               player={player}
               nearbyNPC={nearbyNPC}
               npcCompletionMap={npcCompletionMap}
