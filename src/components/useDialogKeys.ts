@@ -5,6 +5,7 @@ const INTERACTIVE = 'button, a, input, select, textarea, [role="button"], [conte
 
 // Open cards, newest last. Only the top one answers keys.
 const open: HTMLElement[] = [];
+export const anyDialogOpen = () => open.length > 0;
 
 interface Options {
   // Enter or Space pressed while focus is on the card itself, not on a control.

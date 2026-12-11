@@ -21,6 +21,11 @@ export const SPORT_GAMES: Partial<Record<SportCode, SportGame>> = {
     blurb: 'Five racks of five from five spots. Jump, then let it go at the top of your jump.',
     closeType: 'hoops-hot-shot:close',
   },
+  soccer: {
+    file: 'soccer-spot-kick.html', title: 'Spot Kick', ask: 'Take a penalty?', play: 'Step up',
+    blurb: 'A penalty shootout against the visitors. Pick your spot, then go in goal and dive for theirs.',
+    closeType: 'soccer-spot-kick:close',
+  },
 };
 
 // Asked when the player walks onto the main ground.
